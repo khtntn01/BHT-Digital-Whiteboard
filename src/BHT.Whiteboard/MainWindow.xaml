@@ -727,6 +727,7 @@
                     <TextBlock Text="TỆP &amp; CÀI ĐẶT" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                     <Button x:Name="BtnNewDoc" Content="📄 Tạo bảng mới" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnNewDoc_Click"/>
                     <Button x:Name="BtnOpenDoc" Content="📂 Mở dự án (.bhtwb)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnOpenDoc_Click"/>
+                    <Button x:Name="BtnRestoreLastSession" Content="↩ Khôi phục phiên trước" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnRestoreLastSession_Click"/>
                     <Button x:Name="BtnSaveAsDoc" Content="💾 Lưu thành..." Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnSaveAsDoc_Click"/>
                     <Separator Margin="0,2,0,8"/>
                     <Button Content="📤 Xuất PDF (1 hoặc nhiều trang)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnExportPdf_Click"/>

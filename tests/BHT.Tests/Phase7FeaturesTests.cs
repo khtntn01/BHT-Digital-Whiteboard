@@ -337,4 +337,57 @@ public sealed class Phase7FeaturesTests
         Assert.Contains(parsedElements, e => e is ShapeElement s && s.IsDashed);
         Assert.Contains(parsedElements, e => e is TextElement t && t.Text == "M");
     }
+
+    [Fact]
+    public void AutoSaveService_OnlyPromptsAfterUncleanShutdownAndSkipsEmptyBoards()
+    {
+        string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "bht_autosave_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var doc = new BoardDocument { Title = "Test" };
+            bool dirty = true;
+
+            // 1. Empty board must not be saved or prompt recovery
+            using (var s1 = new BHT.DocumentManager.AutoSaveService(() => new[] { doc }, () => dirty, 20, tempDir))
+            {
+                Assert.Empty(s1.BeginSessionAndConsumeCrashRecovery());
+                s1.RunAutoSave();
+                s1.EndSessionCleanly();
+            }
+
+            // 2. Non-empty board closed cleanly -> archived to last_session, NO crash recovery prompt on next launch
+            doc.ActivePage.Elements.Add(new TextElement { Text = "Hello" });
+            using (var s2 = new BHT.DocumentManager.AutoSaveService(() => new[] { doc }, () => dirty, 20, tempDir))
+            {
+                Assert.Empty(s2.BeginSessionAndConsumeCrashRecovery());
+                s2.RunAutoSave();
+                s2.EndSessionCleanly();
+            }
+            using (var s3 = new BHT.DocumentManager.AutoSaveService(() => new[] { new BoardDocument() }, () => false, 20, tempDir))
+            {
+                Assert.Empty(s3.BeginSessionAndConsumeCrashRecovery());
+                Assert.Single(s3.LoadLastSessionDocuments());
+                s3.EndSessionCleanly();
+            }
+
+            // 3. Simulated crash (RunAutoSave without EndSessionCleanly) -> recovers ONCE on next start, then clears
+            using (var s4 = new BHT.DocumentManager.AutoSaveService(() => new[] { doc }, () => dirty, 20, tempDir))
+            {
+                s4.BeginSessionAndConsumeCrashRecovery();
+                s4.RunAutoSave();
+            }
+            using (var s5 = new BHT.DocumentManager.AutoSaveService(() => new[] { new BoardDocument() }, () => false, 20, tempDir))
+            {
+                var crashDocs = s5.BeginSessionAndConsumeCrashRecovery();
+                Assert.Single(crashDocs);
+                Assert.Empty(s5.LoadRecoverableDocuments()); // cleared so it never loops
+                s5.EndSessionCleanly();
+            }
+        }
+        finally
+        {
+            if (System.IO.Directory.Exists(tempDir))
+                System.IO.Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

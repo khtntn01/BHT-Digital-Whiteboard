@@ -105,18 +105,17 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
 
-        _autoSaveService.Start();
         _isInitializing = false;
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        // Offer recovery if unsaved autosave snapshot exists from an unexpected shutdown
-        var recovered = _autoSaveService.LoadRecoverableDocuments();
+        // Only offer recovery if previous session ended unexpectedly (active_session.lock remained on disk)
+        var recovered = _autoSaveService.BeginSessionAndConsumeCrashRecovery();
         if (recovered.Count > 0)
         {
             var res = MessageBox.Show(
-                $"Phát hiện {recovered.Count} bảng viết tự động lưu từ phiên trước. Bạn có muốn khôi phục không?",
+                $"Phát hiện {recovered.Count} bảng viết chưa lưu do phiên trước tắt đột ngột. Bạn có muốn khôi phục không?",
                 "Khôi phục dữ liệu tự động lưu",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
@@ -130,13 +129,27 @@ public partial class MainWindow : Window
                 BindCurrentPageToSurface();
                 TxtSaveStatus.Text = "● Đã khôi phục bản tự động lưu";
             }
-            else
-            {
-                _autoSaveService.ClearRecoveryFiles();
-            }
         }
 
         _ = CheckGitHubUpdateQuietlyAsync();
+    }
+
+    private void BtnRestoreLastSession_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var lastDocs = _autoSaveService.LoadLastSessionDocuments();
+        if (lastDocs.Count == 0)
+        {
+            MessageBox.Show("Chưa có dữ liệu phiên làm việc trước để khôi phục.", "Khôi phục phiên trước", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        foreach (var (_, doc) in lastDocs)
+            _openBoards.Add(doc);
+        _activeBoardIndex = _openBoards.Count - 1;
+        RebuildBoardTabs();
+        BindCurrentPageToSurface();
+        TxtSaveStatus.Text = "● Đã mở lại phiên làm việc trước";
     }
 
     private async Task CheckGitHubUpdateQuietlyAsync()
@@ -153,7 +166,7 @@ public partial class MainWindow : Window
     {
         if (_recorderService.IsRecording) _recorderService.Stop();
         _recorderService.Dispose();
-        _autoSaveService.RunAutoSave();
+        _autoSaveService.EndSessionCleanly();
         _autoSaveService.Dispose();
         _settingsService.Save();
     }
