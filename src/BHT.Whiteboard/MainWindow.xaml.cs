@@ -45,6 +45,8 @@ public partial class MainWindow : Window
     private bool _isUpdatingInspector;
     private System.Windows.Media.Imaging.BitmapSource? _pendingAiImage;
     private CasioCalculatorWindow? _casioCalculator;
+    private readonly TabletCompanionServer _tabletServer = new();
+    private readonly System.Windows.Threading.DispatcherTimer _tabletSyncDebounce = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private List<BoardElement> _lastAiDrawnElements = new();
     private char _nextPointLetter = 'A';
     private double _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW = 460, _lastGraphAxisH = 380;
@@ -84,11 +86,12 @@ public partial class MainWindow : Window
         RebuildBoardTabs();
         ShowRightPropertiesFor("Pen");
 
-        InkSurface.ViewportChanged += (_, _) => UpdateZoomLabel();
-        InkSurface.BoardContentModified += (_, _) => MarkDirty();
+        InkSurface.ViewportChanged += (_, _) => { UpdateZoomLabel(); ScheduleTabletSync(); };
+        InkSurface.BoardContentModified += (_, _) => { MarkDirty(); ScheduleTabletSync(); };
         InkSurface.StrokeCommitted += InkSurface_StrokeCommitted;
         InkSurface.LassoCompleted += InkSurface_LassoCompleted;
         QuickPenBlack.IsChecked = true;
+        WireTabletCompanion();
 
         _autoBeautifyTimer = new System.Windows.Threading.DispatcherTimer
         {
@@ -164,11 +167,105 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _tabletSyncDebounce.Stop();
+        _tabletServer.Stop();
         if (_recorderService.IsRecording) _recorderService.Stop();
         _recorderService.Dispose();
         _autoSaveService.EndSessionCleanly();
         _autoSaveService.Dispose();
         _settingsService.Save();
+    }
+
+    private void WireTabletCompanion()
+    {
+        _tabletSyncDebounce.Tick += (_, _) =>
+        {
+            _tabletSyncDebounce.Stop();
+            _tabletServer.BroadcastSync();
+        };
+
+        _tabletServer.SnapshotProvider = () => Dispatcher.Invoke(() =>
+        {
+            byte[] jpeg = InkSurface.RenderSnapshotJpeg(out var bounds, maxWidth: 1280, quality: 78);
+            return new TabletSnapshotResult
+            {
+                JpegBytes = jpeg,
+                WorldBounds = bounds,
+                PageIndex = ActiveBoard.ActivePageIndex,
+                PageCount = ActiveBoard.Pages.Count
+            };
+        });
+
+        _tabletServer.SyncInfoProvider = () => Dispatcher.Invoke(() =>
+            (ActiveBoard.ActivePageIndex, ActiveBoard.Pages.Count, InkSurface.GetVisibleWorldBounds()));
+
+        _tabletServer.ClientCountChanged += count => Dispatcher.BeginInvoke(() =>
+        {
+            if (count > 0)
+            {
+                BtnTabletConnect.Content = $"📱 Bảng phụ ({count})";
+                BtnTabletConnect.Background = new SolidColorBrush(Color.FromRgb(220, 252, 231));
+                BtnTabletConnect.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
+                TxtSaveStatus.Text = $"● Đã kết nối {count} máy tính bảng viết không dây";
+            }
+            else
+            {
+                BtnTabletConnect.Content = "📱 Máy tính bảng";
+                BtnTabletConnect.ClearValue(Button.BackgroundProperty);
+                BtnTabletConnect.ClearValue(Button.ForegroundProperty);
+            }
+        });
+
+        _tabletServer.StrokeBegan += args => Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Send,
+            () => InkSurface.BeginRemoteStroke(args.Stroke));
+
+        _tabletServer.StrokePointsAdded += args => Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Send,
+            () => InkSurface.AppendRemoteStrokePoints(args.StrokeId, args.Points));
+
+        _tabletServer.StrokeEnded += id => Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Send,
+            () =>
+            {
+                InkSurface.CommitRemoteStroke(id);
+                ScheduleTabletSync();
+            });
+
+        _tabletServer.EraseRequested += args => Dispatcher.BeginInvoke(
+            () =>
+            {
+                if (InkSurface.EraseAtWorldPoint(args.WorldX, args.WorldY, args.WorldRadius))
+                    ScheduleTabletSync();
+            });
+
+        _tabletServer.CommandRequested += cmd => Dispatcher.BeginInvoke(() =>
+        {
+            switch (cmd)
+            {
+                case "undo": BtnUndo_Click(this, new RoutedEventArgs()); break;
+                case "redo": BtnRedo_Click(this, new RoutedEventArgs()); break;
+                case "page_prev": BtnPrevPage_Click(this, new RoutedEventArgs()); break;
+                case "page_next": BtnNextPage_Click(this, new RoutedEventArgs()); break;
+                case "page_add": BtnAddPage_Click(this, new RoutedEventArgs()); break;
+                case "request_sync": _tabletServer.BroadcastSync(); break;
+            }
+            ScheduleTabletSync();
+        });
+    }
+
+    private void ScheduleTabletSync()
+    {
+        if (!_tabletServer.IsRunning || _tabletServer.ConnectedClientCount == 0) return;
+        _tabletSyncDebounce.Stop();
+        _tabletSyncDebounce.Start();
+    }
+
+    private void BtnTabletConnect_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var win = new TabletConnectWindow(_tabletServer) { Owner = this };
+        win.ShowDialog();
     }
 
     private void MarkDirty()

@@ -43,6 +43,9 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     // Multi-touch manipulation tracking
     private bool _isManipulating;
 
+    // Live remote strokes streamed from a wireless tablet companion
+    private readonly Dictionary<Guid, StrokeData> _remoteLiveStrokes = new();
+
     // External rendering & snap hooks (e.g., Shapes, PDF/Images, Geometry Tools, Selection Boxes, AI Preview)
     public Action<DrawingContext, InfiniteCanvasTransform, int>? CustomUnderlayRenderer { get; set; }
     public Action<DrawingContext, InfiniteCanvasTransform>? CustomOverlayRenderer { get; set; }
@@ -781,12 +784,100 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     private void RenderLiveStroke()
     {
         using var dc = _liveStrokeVisual.RenderOpen();
-        if (_activeStroke == null || _activeStroke.Points.Count == 0) return;
+        bool hasLocal = _activeStroke != null && _activeStroke.Points.Count > 0;
+        bool hasRemote = _remoteLiveStrokes.Count > 0;
+        if (!hasLocal && !hasRemote) return;
 
         var matrix = new Matrix(_transform.Zoom, 0, 0, _transform.Zoom, _transform.PanX, _transform.PanY);
         dc.PushTransform(new MatrixTransform(matrix));
-        StrokeGeometryBuilder.DrawStroke(dc, _activeStroke);
+        if (hasLocal)
+            StrokeGeometryBuilder.DrawStroke(dc, _activeStroke!);
+        foreach (var rs in _remoteLiveStrokes.Values)
+        {
+            if (rs.Points.Count > 0)
+                StrokeGeometryBuilder.DrawStroke(dc, rs);
+        }
         dc.Pop();
+    }
+
+    public WorldRect GetVisibleWorldBounds()
+    {
+        double w = ActualWidth > 10 ? ActualWidth : 1280;
+        double h = ActualHeight > 10 ? ActualHeight : 720;
+        _transform.ScreenToWorld(0, 0, out double left, out double top);
+        _transform.ScreenToWorld(w, h, out double right, out double bottom);
+        return new WorldRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+    }
+
+    public void BeginRemoteStroke(StrokeData stroke)
+    {
+        _remoteLiveStrokes[stroke.Id] = stroke;
+        RenderLiveStroke();
+    }
+
+    public void AppendRemoteStrokePoints(Guid strokeId, IReadOnlyList<InkPoint> points)
+    {
+        if (!_remoteLiveStrokes.TryGetValue(strokeId, out var stroke)) return;
+        foreach (var pt in points)
+            stroke.Points.Add(pt);
+        RenderLiveStroke();
+    }
+
+    public void CommitRemoteStroke(Guid strokeId)
+    {
+        if (!_remoteLiveStrokes.Remove(strokeId, out var stroke)) return;
+        if (stroke.Points.Count == 0)
+        {
+            RenderLiveStroke();
+            return;
+        }
+        _undoRedo.ExecuteCommand(new AddStrokeCommand(_page, stroke));
+        RenderBakedStrokes();
+        RenderLiveStroke();
+        StrokeCommitted?.Invoke(this, stroke);
+        BoardContentModified?.Invoke(this, EventArgs.Empty);
+    }
+
+    public bool EraseAtWorldPoint(double wx, double wy, double worldRadius, bool wholeStroke = false)
+    {
+        var res = wholeStroke
+            ? PartialEraserEngine.EraseWholeStrokes(_page, wx, wy, worldRadius)
+            : PartialEraserEngine.ErasePartial(_page, wx, wy, worldRadius);
+        if (!res.HasChanges) return false;
+
+        _undoRedo.ExecuteCommand(new ReplaceStrokesCommand(
+            _page, res.Removed, res.Added, wholeStroke ? "Tẩy nét (Tablet)" : "Tẩy một phần (Tablet)"));
+        RenderBakedStrokes();
+        BoardContentModified?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public byte[] RenderSnapshotJpeg(out WorldRect visibleWorldBounds, int maxWidth = 1280, int quality = 76)
+    {
+        visibleWorldBounds = GetVisibleWorldBounds();
+        int aw = Math.Max(64, (int)Math.Round(ActualWidth > 10 ? ActualWidth : 1280));
+        int ah = Math.Max(64, (int)Math.Round(ActualHeight > 10 ? ActualHeight : 720));
+
+        double scale = aw > maxWidth ? (double)maxWidth / aw : 1.0;
+        int tw = Math.Max(64, (int)Math.Round(aw * scale));
+        int th = Math.Max(64, (int)Math.Round(ah * scale));
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushTransform(new ScaleTransform(scale, scale));
+            dc.DrawRectangle(new VisualBrush(this), null, new Rect(0, 0, aw, ah));
+            dc.Pop();
+        }
+
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+
+        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 40, 95) };
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+        using var ms = new System.IO.MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
     }
 
     private void RenderOverlay()
