@@ -1,6 +1,6 @@
 namespace BHT.Whiteboard;
 
-internal static class TabletCompanionHtml
+public static class TabletCompanionHtml
 {
     public static string BuildPageHtml(string pin) => $$"""
 <!DOCTYPE html>
@@ -100,9 +100,10 @@ internal static class TabletCompanionHtml
   const bgCanvas = document.getElementById('bgCanvas');
   const inkCanvas = document.getElementById('inkCanvas');
   const bgCtx = bgCanvas.getContext('2d');
-  const inkCtx = inkCanvas.getContext('2d');
+  const inkCtx = inkCanvas.getContext('2d', { desynchronized: true }) || inkCanvas.getContext('2d');
   const thickSlider = document.getElementById('thickSlider');
   const btnPalm = document.getElementById('btnPalm');
+  const IS_WIRED = new URLSearchParams(location.search).get('wired') === '1' || location.hostname === '127.0.0.1';
 
   let ws = null;
   let penType = 'Regular';
@@ -237,7 +238,8 @@ internal static class TabletCompanionHtml
   }
 
   function scheduleFlush() {
-    if (!flushTimer) flushTimer = setTimeout(flushPoints, 16);
+    if (IS_WIRED) { flushPoints(); return; }
+    if (!flushTimer) flushTimer = setTimeout(flushPoints, 8);
   }
 
   function loadSnapshot(seq) {
@@ -256,7 +258,7 @@ internal static class TabletCompanionHtml
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?pin=${encodeURIComponent(PIN)}`);
     ws.onopen = () => {
-      statusEl.textContent = '● Đã kết nối';
+      statusEl.textContent = IS_WIRED ? '⚡ USB Cực nhạy' : '● Đã kết nối';
       statusEl.classList.add('ok');
       sendJson({ type: 'request_sync' });
     };

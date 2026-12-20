@@ -121,4 +121,23 @@ public class TabletCompanionTests
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
         server.Stop();
     }
+
+    [Fact]
+    public void UsbTabletBridge_PrioritizesEndpointsAndBuildsWiredUrl()
+    {
+        var endpoints = UsbTabletBridge.GetPrioritizedEndpoints();
+        Assert.NotEmpty(endpoints);
+        // Must remain sorted by priority (wired USB/LAN before Wi-Fi)
+        for (int i = 1; i < endpoints.Count; i++)
+            Assert.True(endpoints[i - 1].Priority <= endpoints[i].Priority);
+
+        using var server = new TabletCompanionServer();
+        server.Start(preferredPort: 0);
+        string wiredUrl = server.BuildPairingUrl("127.0.0.1", wired: true);
+        Assert.EndsWith("&wired=1", wiredUrl);
+        string html = TabletCompanionHtml.BuildPageHtml(server.Pin);
+        Assert.Contains("desynchronized", html);
+        Assert.Contains("USB Cực nhạy", html);
+        server.Stop();
+    }
 }

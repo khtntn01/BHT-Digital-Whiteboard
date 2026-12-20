@@ -66,33 +66,8 @@ public sealed class TabletCompanionServer : IDisposable
     public event Action<TabletEraseArgs>? EraseRequested;
     public event Action<string>? CommandRequested; // undo, redo, page_prev, page_next, page_add, request_sync
 
-    public static List<string> GetLocalLanIPv4Addresses()
-    {
-        var result = new List<string>();
-        try
-        {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
-                var props = ni.GetIPProperties();
-                foreach (var ua in props.UnicastAddresses)
-                {
-                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    string ip = ua.Address.ToString();
-                    if (ip.StartsWith("169.254.") || ip.StartsWith("127.")) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                        result.Insert(0, ip);
-                    else
-                        result.Add(ip);
-                }
-            }
-        }
-        catch { }
-
-        if (result.Count == 0) result.Add("127.0.0.1");
-        return result.Distinct().ToList();
-    }
+    public static List<string> GetLocalLanIPv4Addresses() =>
+        UsbTabletBridge.GetPrioritizedEndpoints().Select(e => e.Ip).ToList();
 
     public static byte[] GenerateQrPngBytes(string text, int pixelsPerModule = 10)
     {
@@ -108,7 +83,8 @@ public sealed class TabletCompanionServer : IDisposable
         return Convert.ToBase64String(sha1);
     }
 
-    public string BuildPairingUrl(string hostIp) => $"http://{hostIp}:{Port}/?pin={Pin}";
+    public string BuildPairingUrl(string hostIp, bool wired = false) =>
+        wired ? $"http://{hostIp}:{Port}/?pin={Pin}&wired=1" : $"http://{hostIp}:{Port}/?pin={Pin}";
 
     public void Start(int preferredPort = 5858)
     {
