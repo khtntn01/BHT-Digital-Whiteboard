@@ -224,8 +224,8 @@
                         </DockPanel>
 
                         <!-- VIETQR WHITE CARD -->
-                        <Border Background="White" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="14" Padding="14" HorizontalAlignment="Center" Margin="0,0,0,8">
-                            <Image Source="/Assets/vietqr_bui_hoang_thuan.png" Width="210" Height="268" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border Background="White" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="14" Padding="10" HorizontalAlignment="Center" Margin="0,0,0,8">
+                            <Image Source="/Assets/vietqr_bui_hoang_thuan.png" Width="220" Height="250" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                         </Border>
 
                         <TextBlock Text="Mở ứng dụng ngân hàng / MoMo / VNPay và quét mã VietQR bên trên"
