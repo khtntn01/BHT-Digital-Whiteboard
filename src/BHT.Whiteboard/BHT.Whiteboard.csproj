@@ -24,4 +24,8 @@
     <ProjectReference Include="..\BHT.Presentation\BHT.Presentation.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Resource Include="Assets\vietqr_bui_hoang_thuan.png" />
+  </ItemGroup>
+
 </Project>

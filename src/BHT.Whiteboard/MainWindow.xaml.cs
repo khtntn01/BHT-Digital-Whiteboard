@@ -360,6 +360,13 @@ public partial class MainWindow : Window
 
     #region Event Handlers
 
+    private void BtnCoffeeAbout_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var win = new AboutCoffeeWindow { Owner = this };
+        win.ShowDialog();
+    }
+
     private void MainWindow_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F11) { ToggleFullscreen(); return; }

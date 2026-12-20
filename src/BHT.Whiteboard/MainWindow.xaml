@@ -73,7 +73,8 @@
                     <Border Width="1" Height="26" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,6,2"/>
 
                     <ToggleButton x:Name="ToolBeautify" Content="✨ AI" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="AI Làm đẹp chữ viết &amp; Hỏi AI / Vẽ hình" Click="HorizontalTool_Click" Tag="AI"/>
-                    <ToggleButton x:Name="BtnClassroomPopup" Content="🏫 Lớp học ▾" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,2" Padding="10,6" ToolTip="Nền bảng, Đồng hồ, Chọn HS, Rèm che, Trình chiếu, Ghi hình" Click="PopupToggle_Click" Tag="PopupClassroom"/>
+                    <ToggleButton x:Name="BtnClassroomPopup" Content="🏫 Lớp học ▾" Style="{StaticResource PillToggleStyle}" Margin="0,0,6,2" Padding="10,6" ToolTip="Nền bảng, Đồng hồ, Chọn HS, Rèm che, Trình chiếu, Ghi hình" Click="PopupToggle_Click" Tag="PopupClassroom"/>
+                    <Button x:Name="BtnCoffeeAbout" Content="☕ Mời Cafe" Background="#FFFFFBEB" Foreground="#FFB45309" BorderBrush="#FFFCD34D" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,2" Padding="10,6" FontWeight="SemiBold" ToolTip="Giới thiệu phần mềm &amp; Mời tác giả ly cafe" Click="BtnCoffeeAbout_Click"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
