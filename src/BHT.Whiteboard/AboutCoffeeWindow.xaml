@@ -29,7 +29,7 @@
                             </Border>
                             <TextBlock Text="Giới Thiệu Phần Mềm" FontSize="18" FontWeight="Bold" Foreground="#FF0F172A" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock Text="Thông tin tác giả Bùi Hoàng Thuận, các tính năng nổi bật của phần mềm viết bảng điện tử và mã QR ủng hộ phát triển dự án"
+                        <TextBlock Text="Thông tin tác giả Bùi Hoàng Thuấn, các tính năng nổi bật của phần mềm viết bảng điện tử và mã QR ủng hộ phát triển dự án"
                                    FontSize="12" Foreground="#FF64748B" Margin="0,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
@@ -166,7 +166,7 @@
                                             <TextBlock Text="BT" FontWeight="Bold" FontSize="13.5" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="Tác giả phát triển: Bùi Hoàng Thuận" FontWeight="Bold" FontSize="13" Foreground="#FF0F172A"/>
+                                            <TextBlock Text="Tác giả phát triển: Bùi Hoàng Thuấn" FontWeight="Bold" FontSize="13" Foreground="#FF0F172A"/>
                                             <TextBlock Text="Trường TH&amp;THCS Bách Quang – Phường Bách Quang" FontSize="11.5" Foreground="#FF64748B"/>
                                         </StackPanel>
                                     </StackPanel>
