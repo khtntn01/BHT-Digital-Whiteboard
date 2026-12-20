@@ -1,0 +1,620 @@
+﻿<Window x:Class="BHT.Whiteboard.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ink="clr-namespace:BHT.InkEngine;assembly=BHT.InkEngine"
+        Title="BHT Digital Whiteboard — Bảng Viết Điện Tử Thông Minh"
+        Width="1440" Height="890" MinWidth="1024" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        Background="{DynamicResource ChromeBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- Top Horizontal Icon Menu + Tabs -->
+            <RowDefinition Height="*"/>    <!-- Canvas + Right Contextual Properties -->
+        </Grid.RowDefinitions>
+
+        <!-- TOP HORIZONTAL MENU BAR (Scrble Ink Style with Clear Icons & Contextual Tool Activation) -->
+        <Border x:Name="TopFloatingChrome" Grid.Row="0" Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="0,0,0,1" Padding="10,6">
+            <StackPanel>
+                <!-- Slim Multi-Board Tabs + Status Strip -->
+                <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
+                            <TextBlock Text="BHT INK" Foreground="White" FontWeight="Bold" FontSize="11.5"/>
+                        </Border>
+                        <StackPanel x:Name="BoardTabsPanel" Orientation="Horizontal"/>
+                        <Button Content="+ Bảng mới" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="4,0,0,0" Click="BtnNewBoardTab_Click"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtSaveStatus" Text="● Sẵn sàng" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
+                        <ToggleButton x:Name="BtnToggleRightPanel" Content="◧ Thuộc tính" Style="{StaticResource PillToggleStyle}"
+                                      IsChecked="True" Padding="9,4" Margin="0,0,6,0" ToolTip="Bật / Ẩn bảng thuộc tính bên phải" Click="BtnToggleRightPanel_Click"/>
+                        <Button x:Name="BtnFullscreen" Content="⛶ Toàn màn hình" Style="{StaticResource ActionButtonStyle}" Padding="9,4" Margin="0,0,4,0" ToolTip="Toàn màn hình (F11)" Click="BtnFullscreen_Click"/>
+                        <Button x:Name="BtnTogglePanels" Content="▲" Style="{StaticResource ActionButtonStyle}" Padding="7,4" ToolTip="Thu gọn thanh menu" Click="BtnTogglePanels_Click"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- HORIZONTAL ICON TOOLBAR -->
+                <WrapPanel VerticalAlignment="Center">
+                    <!-- File & History -->
+                    <ToggleButton x:Name="BtnMenuPopup" Content="☰ Tệp" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" Click="PopupToggle_Click" Tag="PopupFile"/>
+                    <Button x:Name="BtnSaveDoc" Content="💾 Lưu" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,4,2" ToolTip="Lưu dự án (Ctrl+S)" Click="BtnSaveDoc_Click"/>
+                    <Button x:Name="BtnOpenSample" Content="🎓 Mẫu" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,6,2" ToolTip="Mở bài giảng mẫu" Click="BtnOpenSample_Click"/>
+
+                    <Button x:Name="BtnUndo" Content="↩" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,3,2" ToolTip="Hoàn tác (Ctrl+Z)" Click="BtnUndo_Click"/>
+                    <Button x:Name="BtnRedo" Content="↪" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,8,2" ToolTip="Làm lại (Ctrl+Y)" Click="BtnRedo_Click"/>
+
+                    <Border Width="1" Height="26" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,8,2"/>
+
+                    <!-- 3-Pen Quick Dots (Regular, Fountain, Highlighter ONLY) -->
+                    <ToggleButton x:Name="QuickPenBlack" Background="#FF111827" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút thường (Đen)" Click="QuickPenSlot_Click" Tag="Regular|#FF111827|3.2|1.0"/>
+                    <ToggleButton x:Name="QuickPenBlue" Background="#FF1D4ED8" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút mực (Xanh)" Click="QuickPenSlot_Click" Tag="Fountain|#FF1D4ED8|3.6|1.0"/>
+                    <ToggleButton x:Name="QuickPenRed" Background="#FFDC2626" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút thường (Đỏ)" Click="QuickPenSlot_Click" Tag="Regular|#FFDC2626|3.8|1.0"/>
+                    <ToggleButton x:Name="QuickPenHighlight" Background="#FFFACC15" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút dạ quang (Vàng)" Click="QuickPenSlot_Click" Tag="Highlighter|#FFFACC15|18.0|0.42"/>
+
+                    <!-- Main Horizontal Tool Icons (Selecting any tool displays its properties on the Right Panel) -->
+                    <ToggleButton x:Name="ToolPen" Content="🖊 Bút" Style="{StaticResource PillToggleStyle}" Margin="4,0,4,2" Padding="10,6" IsChecked="True" ToolTip="Bút viết (Bút thường, Bút mực, Bút dạ quang)" Click="HorizontalTool_Click" Tag="Pen"/>
+                    <ToggleButton x:Name="ToolEraser" Content="🧽 Tẩy" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Tẩy nét bút" Click="HorizontalTool_Click" Tag="Eraser"/>
+                    <ToggleButton x:Name="ToolSelect" Content="⬚ Chọn" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Chọn, Di chuyển &amp; Điều chỉnh kích thước" Click="HorizontalTool_Click" Tag="Select"/>
+                    <ToggleButton x:Name="ToolHandPan" Content="✋ Kéo" Style="{StaticResource PillToggleStyle}" Margin="0,0,6,2" Padding="10,6" ToolTip="Di chuyển bảng vô hạn (Space)" Click="HorizontalTool_Click" Tag="HandPan"/>
+
+                    <Border Width="1" Height="26" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,6,2"/>
+
+                    <ToggleButton x:Name="ToolShape" Content="📐 Hình Toán" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Công cụ vẽ hình học &amp; thước đo Toán học" Click="HorizontalTool_Click" Tag="Geometry"/>
+                    <ToggleButton x:Name="ToolGraph" Content="📈 Đồ thị" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Vẽ đồ thị hàm số y = f(x)" Click="HorizontalTool_Click" Tag="Graph"/>
+                    <ToggleButton x:Name="ToolPhysics" Content="⚡ Vật lý" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Công cụ vẽ mạch điện, thấu kính, lực Vật lý" Click="HorizontalTool_Click" Tag="Physics"/>
+                    <ToggleButton x:Name="ToolText" Content="🔤 Văn bản" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="Chèn văn bản &amp; Công thức LaTeX" Click="HorizontalTool_Click" Tag="Text"/>
+                    <ToggleButton x:Name="BtnInsertPopup" Content="📎 Chèn ▾" Style="{StaticResource PillToggleStyle}" Margin="0,0,6,2" Padding="10,6" ToolTip="Chèn PDF, Ảnh, Word, Video" Click="PopupToggle_Click" Tag="PopupInsert"/>
+
+                    <Border Width="1" Height="26" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,6,2"/>
+
+                    <ToggleButton x:Name="ToolBeautify" Content="✨ AI" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" ToolTip="AI Làm đẹp chữ viết &amp; Hỏi AI / Vẽ hình" Click="HorizontalTool_Click" Tag="AI"/>
+                    <ToggleButton x:Name="BtnClassroomPopup" Content="🏫 Lớp học ▾" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,2" Padding="10,6" ToolTip="Nền bảng, Đồng hồ, Chọn HS, Rèm che, Trình chiếu, Ghi hình" Click="PopupToggle_Click" Tag="PopupClassroom"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- MAIN WORKSPACE: CANVAS + TOGGLEABLE RIGHT CONTEXTUAL PROPERTIES PANEL -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- INFINITE CANVAS + BOTTOM FLOATING PAGE/ZOOM PILL -->
+            <Grid Grid.Column="0" Background="{DynamicResource ChromeBgBrush}">
+                <ink:WhiteboardInkSurface x:Name="InkSurface"/>
+
+                <!-- Restore Top Bar Pill (when top bar collapsed) -->
+                <Button x:Name="BtnRestoreChrome" Content="☰ Hiện thanh menu" Visibility="Collapsed"
+                        VerticalAlignment="Top" HorizontalAlignment="Right" Margin="14"
+                        Style="{StaticResource ActionButtonStyle}" Padding="12,7"
+                        Effect="{StaticResource FloatingShadow}" Click="BtnTogglePanels_Click"/>
+
+                <!-- Bottom-Right Floating Page & Zoom Pill -->
+                <Border x:Name="BottomStatusBar" VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="14"
+                        Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}"
+                        BorderThickness="1" CornerRadius="14" Padding="10,5" Opacity="0.96"
+                        Effect="{StaticResource FloatingShadow}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="◀" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Click="BtnPrevPage_Click"/>
+                        <ComboBox x:Name="CmbPages" Width="125" VerticalAlignment="Center" Margin="4,0" SelectionChanged="CmbPages_SelectionChanged"/>
+                        <TextBlock x:Name="TxtPageIndicator" Text="(1/1)" VerticalAlignment="Center" FontWeight="SemiBold" Margin="2,0,4,0" FontSize="12"/>
+                        <Button Content="▶" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,0" Click="BtnNextPage_Click"/>
+                        <Button Content="+" Style="{StaticResource ActionButtonStyle}" Padding="8,4" Margin="0,0,4,0" ToolTip="Thêm trang mới" Click="BtnAddPage_Click"/>
+                        <ToggleButton x:Name="BtnPagesPopup" Content="📑" Style="{StaticResource PillToggleStyle}" Padding="7,4" Margin="0,0,8,0" ToolTip="Quản lý trang" Click="PopupToggle_Click" Tag="PopupPages"/>
+                        <Border Width="1" Height="22" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,8,0"/>
+                        <Button Content="−" Style="{StaticResource ActionButtonStyle}" Padding="7,3" Click="BtnZoomOut_Click"/>
+                        <TextBlock x:Name="TxtZoom" Text="100%" VerticalAlignment="Center" Width="44" TextAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
+                        <Button Content="+" Style="{StaticResource ActionButtonStyle}" Padding="7,3" Margin="0,0,4,0" Click="BtnZoomIn_Click"/>
+                        <Button Content="Vừa" Style="{StaticResource ActionButtonStyle}" Padding="7,3" Click="BtnFitContent_Click"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- RIGHT CONTEXTUAL PROPERTIES PANEL (Toggles Visibility & Switches Automatically Per Tool) -->
+            <Border x:Name="RightPropertiesPanel" Grid.Column="1" Width="310"
+                    Background="{DynamicResource PanelBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1,0,0,0" Padding="12">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource ActionButtonStyle}" Padding="6,2" ToolTip="Ẩn bảng thuộc tính" Click="BtnToggleRightPanel_Click"/>
+                        <TextBlock x:Name="TxtPropHeader" Text="THUỘC TÍNH: BÚT VIẾT" FontWeight="Bold" FontSize="12.5"
+                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- 1. PEN PROPERTIES (ONLY 3 TYPES: Bút thường, Bút mực, Bút dạ quang) -->
+                            <StackPanel x:Name="PropPen">
+                                <TextBlock Text="Loại bút vẽ (3 loại):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <ToggleButton x:Name="PenRegular" Content="🖊 Bút thường" Style="{StaticResource PillToggleStyle}" Margin="0,0,5,5" IsChecked="True" Click="PenType_Click" Tag="Regular"/>
+                                    <ToggleButton x:Name="PenFountain" Content="🖋 Bút mực" Style="{StaticResource PillToggleStyle}" Margin="0,0,5,5" Click="PenType_Click" Tag="Fountain"/>
+                                    <ToggleButton x:Name="PenHighlighter" Content="🖍 Bút dạ quang" Style="{StaticResource PillToggleStyle}" Margin="0,0,5,5" Click="PenType_Click" Tag="Highlighter"/>
+                                </WrapPanel>
+
+                                <DockPanel Margin="0,2,0,4">
+                                    <TextBlock x:Name="TxtThickness" DockPanel.Dock="Right" Text="3.5 px" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock Text="Độ dày nét:" FontSize="12"/>
+                                </DockPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <Button Content="2" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="2"/>
+                                    <Button Content="4" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="4"/>
+                                    <Button Content="7" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="7"/>
+                                    <Button Content="12" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="12"/>
+                                    <Button Content="20" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Click="QuickThickness_Click" Tag="20"/>
+                                </StackPanel>
+                                <Slider x:Name="SldThickness" Minimum="1" Maximum="36" Value="3.5" ValueChanged="SldThickness_ValueChanged" Margin="0,0,0,8"/>
+
+                                <DockPanel Margin="0,2,0,2">
+                                    <TextBlock x:Name="TxtOpacity" DockPanel.Dock="Right" Text="100%" FontSize="12"/>
+                                    <TextBlock Text="Độ trong suốt:" FontSize="12"/>
+                                </DockPanel>
+                                <Slider x:Name="SldOpacity" Minimum="10" Maximum="100" Value="100" ValueChanged="SldOpacity_ValueChanged" Margin="0,0,0,10"/>
+
+                                <DockPanel Margin="0,2,0,4">
+                                    <Button DockPanel.Dock="Right" Content="+ Màu hex" Style="{StaticResource ActionButtonStyle}" Padding="6,2" FontSize="11" Click="BtnAddCustomColor_Click"/>
+                                    <TextBlock Text="Bảng màu:" FontSize="12" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <WrapPanel x:Name="ColorSwatchesPanel" Margin="0,0,0,10"/>
+
+                                <DockPanel Margin="0,2,0,4">
+                                    <Button DockPanel.Dock="Right" Content="+ Lưu bút" Style="{StaticResource ActionButtonStyle}" Padding="6,2" FontSize="11" Click="BtnSavePenPreset_Click"/>
+                                    <TextBlock Text="Bút yêu thích:" FontSize="12" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <WrapPanel x:Name="PenPresetsPanel" Margin="0,0,0,10"/>
+
+                                <Separator Margin="0,4,0,8"/>
+                                <CheckBox x:Name="ChkPressure" Content="Nhận diện lực nhấn bút" IsChecked="True" Margin="0,2" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
+                                <CheckBox x:Name="ChkTilt" Content="Nhận diện độ nghiêng bút" IsChecked="True" Margin="0,2" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
+                                <CheckBox x:Name="ChkPalmRejection" Content="Chống tì tay (Palm Rejection)" IsChecked="True" Margin="0,2" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
+                            </StackPanel>
+
+                            <!-- 2. ERASER PROPERTIES -->
+                            <StackPanel x:Name="PropEraser" Visibility="Collapsed">
+                                <TextBlock Text="Chế độ tẩy:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <ToggleButton x:Name="ErasePartial" Content="🩹 Tẩy một phần (cắt nét)" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,5" IsChecked="True" Click="EraserMode_Click" Tag="PartialPoint"/>
+                                <ToggleButton x:Name="EraseWhole" Content="〰 Tẩy theo nét" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,5" Click="EraserMode_Click" Tag="WholeStroke"/>
+                                <ToggleButton x:Name="EraseLasso" Content="⬭ Tẩy theo vùng khoanh" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,10" Click="EraserMode_Click" Tag="RegionLasso"/>
+                                <TextBlock Text="Kích thước đầu tẩy:" FontSize="12" Margin="0,0,0,4"/>
+                                <Slider x:Name="SldEraserSize" Minimum="6" Maximum="60" Value="16" ValueChanged="SldEraserSize_ValueChanged" Margin="0,0,0,12"/>
+                                <Button Content="🗑 Xóa toàn bộ nét trên trang" Style="{StaticResource ActionButtonStyle}" Click="BtnClearPage_Click"/>
+                            </StackPanel>
+
+                            <!-- 3. SELECT & OBJECT RESIZE PROPERTIES -->
+                            <StackPanel x:Name="PropSelect" Visibility="Collapsed">
+                                <TextBlock x:Name="TxtSelInfo" Text="Chưa chọn đối tượng. Bấm ⬚ Chọn và chạm vào đối tượng để chỉnh thuộc tính." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Chiều rộng (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelWidth" Padding="6,4" Text="200"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Chiều cao (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelHeight" Padding="6,4" Text="150"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Vị trí X:" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelPosX" Padding="6,3" Text="0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Vị trí Y:" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelPosY" Padding="6,3" Text="0"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="📐 Áp dụng vị trí &amp; kích thước" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnApplySelectedSize_Click"/>
+
+                                <!-- Dynamic 3D Solid Geometry Inspector (Orbit Yaw/Pitch, Labels, Color, Thickness) -->
+                                <StackPanel x:Name="Sel3DProps" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Separator Margin="0,2,0,6"/>
+                                    <TextBlock x:Name="TxtSel3DInfo" Text="HÌNH KHÔNG GIAN 3D (CÓ THỂ XOAY)" FontWeight="Bold" FontSize="11.5" Foreground="#FF7C3AED" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Kéo nút 3D phía trên khối hoặc giữ Alt + Kéo trên bảng để xoay tự do." TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                    <DockPanel Margin="0,0,0,2">
+                                        <TextBlock x:Name="TxtSel3DYawVal" DockPanel.Dock="Right" Text="28°" Width="42" TextAlignment="Right" FontSize="11"/>
+                                        <TextBlock Text="Xoay ngang (Yaw):" FontSize="11"/>
+                                    </DockPanel>
+                                    <Slider x:Name="SldSel3DYaw" Minimum="-180" Maximum="180" Value="28" ValueChanged="Sel3DProp_Changed"/>
+                                    <DockPanel Margin="0,4,0,2">
+                                        <TextBlock x:Name="TxtSel3DPitchVal" DockPanel.Dock="Right" Text="22°" Width="42" TextAlignment="Right" FontSize="11"/>
+                                        <TextBlock Text="Nghiêng góc nhìn (Pitch):" FontSize="11"/>
+                                    </DockPanel>
+                                    <Slider x:Name="SldSel3DPitch" Minimum="-75" Maximum="75" Value="22" ValueChanged="Sel3DProp_Changed"/>
+                                    <WrapPanel Margin="0,5,0,5">
+                                        <Button Content="Mặc định" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="28|22"/>
+                                        <Button Content="↺ -45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="-45|22"/>
+                                        <Button Content="↻ +45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="45|22"/>
+                                        <Button Content="⬇ Từ trên" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="15|62"/>
+                                    </WrapPanel>
+                                    <CheckBox x:Name="ChkSel3DLabels" Content="Hiện tên đỉnh &amp; ký hiệu (S, A, B, O...)" IsChecked="True" Margin="0,0,0,5" Checked="Sel3DProp_Changed" Unchecked="Sel3DProp_Changed"/>
+                                    <TextBlock Text="Màu nét khối 3D:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="Sel3DColors" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Độ dày nét khối 3D:" FontSize="11"/>
+                                    <Slider x:Name="SldSel3DThickness" Minimum="1" Maximum="10" Value="2.6" ValueChanged="Sel3DProp_Changed"/>
+                                </StackPanel>
+
+                                <!-- Dynamic Shape Inspector -->
+                                <StackPanel x:Name="SelShapeProps" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Separator Margin="0,2,0,6"/>
+                                    <TextBlock x:Name="TxtSelShapeLabel" Text="THUỘC TÍNH HÌNH HỌC" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Màu viền:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="SelShapeStrokeColors" Margin="0,0,0,5"/>
+                                    <TextBlock Text="Màu tô nền:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="SelShapeFillColors" Margin="0,0,0,5"/>
+                                    <TextBlock Text="Độ dày viền:" FontSize="11"/>
+                                    <Slider x:Name="SldSelShapeThickness" Minimum="1" Maximum="16" Value="3" ValueChanged="SelShapeProp_Changed"/>
+                                    <CheckBox x:Name="ChkSelShapeDashed" Content="Đường nét đứt" Margin="0,4,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                    <CheckBox x:Name="ChkSelAxisNumbers" Content="Hiện số trên trục Oxy" Visibility="Collapsed" Margin="0,2,0,0" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                </StackPanel>
+
+                                <!-- Dynamic Text Inspector -->
+                                <StackPanel x:Name="SelTextProps" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Separator Margin="0,2,0,6"/>
+                                    <TextBlock Text="THUỘC TÍNH VĂN BẢN" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Nội dung:" FontSize="11"/>
+                                    <TextBox x:Name="TxtSelTextContent" Height="56" AcceptsReturn="True" TextWrapping="Wrap" Padding="5,3" Margin="0,0,0,5" TextChanged="SelTextContent_TextChanged"/>
+                                    <TextBlock Text="Font chữ:" FontSize="11"/>
+                                    <ComboBox x:Name="CmbSelTextFont" Margin="0,0,0,5" SelectionChanged="SelTextProp_Changed"/>
+                                    <Grid Margin="0,0,0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Cỡ chữ:" FontSize="11"/>
+                                            <TextBox x:Name="TxtSelTextSize" Padding="5,3" Text="24" LostFocus="SelTextProp_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Căn lề:" FontSize="11"/>
+                                            <ComboBox x:Name="CmbSelTextAlign" SelectedIndex="0" SelectionChanged="SelTextProp_Changed">
+                                                <ComboBoxItem Content="Trái" Tag="Left"/>
+                                                <ComboBoxItem Content="Giữa" Tag="Center"/>
+                                                <ComboBoxItem Content="Phải" Tag="Right"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <CheckBox x:Name="ChkSelTextBold" Content="Đậm" Margin="0,0,10,0" Checked="SelTextProp_Changed" Unchecked="SelTextProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelTextItalic" Content="Nghiêng" Margin="0,0,10,0" Checked="SelTextProp_Changed" Unchecked="SelTextProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelTextUnderline" Content="Gạch chân" Checked="SelTextProp_Changed" Unchecked="SelTextProp_Changed"/>
+                                    </StackPanel>
+                                    <TextBlock Text="Màu chữ:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="SelTextColors"/>
+                                </StackPanel>
+
+                                <!-- Dynamic Ink Stroke Inspector -->
+                                <StackPanel x:Name="SelStrokeProps" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Separator Margin="0,2,0,6"/>
+                                    <TextBlock Text="THUỘC TÍNH NÉT BÚT ĐANG CHỌN" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Loại bút:" FontSize="11"/>
+                                    <ComboBox x:Name="CmbSelStrokePenType" Margin="0,0,0,5" SelectionChanged="SelStrokeProp_Changed">
+                                        <ComboBoxItem Content="Bút thường" Tag="Regular"/>
+                                        <ComboBoxItem Content="Bút mực" Tag="Fountain"/>
+                                        <ComboBoxItem Content="Bút dạ quang" Tag="Highlighter"/>
+                                    </ComboBox>
+                                    <TextBlock Text="Màu nét:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="SelStrokeColors" Margin="0,0,0,5"/>
+                                    <TextBlock Text="Độ dày nét:" FontSize="11"/>
+                                    <Slider x:Name="SldSelStrokeThickness" Minimum="1" Maximum="24" Value="3.5" ValueChanged="SelStrokeProp_Changed"/>
+                                    <TextBlock Text="Độ đậm / trong suốt:" FontSize="11" Margin="0,4,0,0"/>
+                                    <Slider x:Name="SldSelStrokeOpacity" Minimum="0.15" Maximum="1.0" Value="1.0" ValueChanged="SelStrokeProp_Changed"/>
+                                </StackPanel>
+
+                                <!-- Dynamic Math / Image Inspector -->
+                                <StackPanel x:Name="SelMathMediaProps" Visibility="Collapsed" Margin="0,0,0,8">
+                                    <Separator Margin="0,2,0,6"/>
+                                    <TextBlock x:Name="TxtSelMathMediaLabel" Text="CÔNG THỨC / TÀI LIỆU" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                    <StackPanel x:Name="SelMathEditRow" Visibility="Collapsed">
+                                        <TextBlock Text="Mã LaTeX:" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelLatex" Padding="5,3" FontFamily="Consolas" Margin="0,0,0,4" TextChanged="SelMathLatex_TextChanged"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="SelImageOpacityRow" Visibility="Collapsed">
+                                        <TextBlock Text="Độ mờ hình ảnh:" FontSize="11"/>
+                                        <Slider x:Name="SldSelMediaOpacity" Minimum="0.1" Maximum="1.0" Value="1.0" ValueChanged="SelMediaOpacity_Changed"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Separator Margin="0,2,0,6"/>
+                                <WrapPanel Margin="0,0,0,4">
+                                    <Button Content="✂ Cắt" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnCut_Click"/>
+                                    <Button Content="📋 Chép" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnCopy_Click"/>
+                                    <Button Content="📌 Dán" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnPaste_Click"/>
+                                    <Button Content="▦ Căn đều" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnAutoAlign_Click"/>
+                                    <Button Content="🗑 Xóa (Del)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnDeleteSelection_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <!-- 4. MATH GEOMETRY & INSTRUMENTS PROPERTIES (With Active Highlight & Size Control) -->
+                            <StackPanel x:Name="PropGeometry" Visibility="Collapsed">
+                                <TextBlock Text="Chọn hình học (kéo trên bảng hoặc tạo nhanh):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <WrapPanel x:Name="GeometryShapeButtonsPanel" Margin="0,0,0,8">
+                                    <ToggleButton x:Name="ShapeLine" Content="╱ Thẳng" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Line"/>
+                                    <ToggleButton x:Name="ShapeDashedLine" Content="┄ Nét đứt" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="DashedLine"/>
+                                    <ToggleButton x:Name="ShapeArrow" Content="➔ Mũi tên" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Arrow"/>
+                                    <ToggleButton x:Name="ShapeCircle" Content="◯ Tròn" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Circle"/>
+                                    <ToggleButton x:Name="ShapeEllipse" Content="⬭ Elip" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Ellipse"/>
+                                    <ToggleButton x:Name="ShapeSquare" Content="□ Vuông" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Square"/>
+                                    <ToggleButton x:Name="ShapeRectangle" Content="▭ Chữ nhật" IsChecked="True" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Rectangle"/>
+                                    <ToggleButton x:Name="ShapeTriangle" Content="△ Tam giác" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Triangle"/>
+                                    <ToggleButton x:Name="ShapePolygon" Content="⬡ Đa giác" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Polygon"/>
+                                    <ToggleButton x:Name="ShapeCurve" Content="⌒ Đường cong" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Curve"/>
+                                    <ToggleButton x:Name="ShapeCircularArc" Content="◔ Cung tròn" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="CircularArc"/>
+                                    <ToggleButton x:Name="ShapeCoordinateAxis" Content="┼ Trục Oxy" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="CoordinateAxis"/>
+                                </WrapPanel>
+
+                                <TextBlock Text="Kích thước hình chèn nhanh:" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,4"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Rộng / ĐK (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtShapeW" Padding="5,3" Text="220"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Cao (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtShapeH" Padding="5,3" Text="160"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="➕ Chèn hình theo kích thước này" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,10" Click="BtnInsertSizedShape_Click"/>
+
+                                <Separator Margin="0,2,0,8"/>
+                                <TextBlock Text="Khối Hình học Không gian 3D (Xoay được):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="📐 Chóp S.ABCD" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidSquareRegular"/>
+                                    <Button Content="📐 Chóp SA⊥đáy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidSquarePerpSA"/>
+                                    <Button Content="🔺 Chóp S.ABC" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidTriangleRegular"/>
+                                    <Button Content="🧊 Lập phương" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cuboid"/>
+                                    <Button Content="⧍ Lăng trụ Δ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="TriangularPrism"/>
+                                    <Button Content="🔻 Hình nón" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cone"/>
+                                    <Button Content="🛢 Hình trụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cylinder"/>
+                                    <Button Content="🌐 Hình cầu" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Sphere"/>
+                                </WrapPanel>
+
+                                <Separator Margin="0,2,0,8"/>
+                                <TextBlock Text="Dụng cụ Toán học ảo:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <WrapPanel x:Name="GeometryInstrumentButtonsPanel" Margin="0,0,0,6">
+                                    <ToggleButton x:Name="InstRuler" Content="📏 Thước kẻ" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="Instrument_Click" Tag="Ruler"/>
+                                    <ToggleButton x:Name="InstProtractor" Content="📐 Đo góc" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="Instrument_Click" Tag="Protractor"/>
+                                    <ToggleButton x:Name="InstCompass" Content="🧭 Compa" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="Instrument_Click" Tag="Compass"/>
+                                    <ToggleButton x:Name="InstSetSquare3060" Content="◺ Ê-ke 30/60" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="Instrument_Click" Tag="SetSquare3060"/>
+                                    <ToggleButton x:Name="InstSetSquare45" Content="◺ Ê-ke 45°" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="Instrument_Click" Tag="SetSquare45"/>
+                                    <Button x:Name="BtnCompassDraw" Content="⭕ Vẽ tròn Compa" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="BtnCompassDraw_Click"/>
+                                    <Button Content="✕ Ẩn dụng cụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="BtnHideInstrument_Click"/>
+                                </WrapPanel>
+                                <TextBlock Text="Điều chỉnh kích thước dụng cụ (Thước / Compa / Ê-ke):" FontSize="11.5" Margin="0,2,0,2"/>
+                                <Slider x:Name="SldInstrumentSize" Minimum="60" Maximum="600" Value="240" ValueChanged="SldInstrumentSize_ValueChanged"/>
+                            </StackPanel>
+
+                            <!-- 5. FUNCTION GRAPH PROPERTIES -->
+                            <StackPanel x:Name="PropGraph" Visibility="Collapsed">
+                                <TextBlock Text="Hàm số cần vẽ y = f(x):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TxtGraphExpr" Padding="7,5" FontFamily="Consolas" FontSize="14" Text="y = x^2" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="y = 2x + 1" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2x + 1"/>
+                                    <Button Content="y = x^2" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = x^2"/>
+                                    <Button Content="y = -0.5x^2 + 3" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = -0.5x^2 + 3"/>
+                                    <Button Content="y = 2/x" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2/x"/>
+                                    <Button Content="y = 2*sin(x)" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2*sin(x)"/>
+                                </WrapPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Rộng đồ thị (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtGraphW" Padding="5,3" Text="460"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Cao đồ thị (px):" FontSize="11"/>
+                                        <TextBox x:Name="TxtGraphH" Padding="5,3" Text="380"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="📈 Vẽ đồ thị lên bảng" Style="{StaticResource ActionButtonStyle}" Padding="10,7" Click="BtnPlotGraph_Click"/>
+                            </StackPanel>
+
+                            <!-- 6. PHYSICS SYMBOLS & DIAGRAMS PROPERTIES -->
+                            <StackPanel x:Name="PropPhysics" Visibility="Collapsed">
+                                <TextBlock Text="Tỉ lệ kích thước hình Vật lý:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock x:Name="TxtPhysicsScale" DockPanel.Dock="Right" Text="1.0x" Width="40" TextAlignment="Right" FontSize="12"/>
+                                    <Slider x:Name="SldPhysicsScale" Minimum="0.5" Maximum="2.2" Value="1.0" ValueChanged="SldPhysicsScale_ValueChanged"/>
+                                </DockPanel>
+                                <TextBlock Text="Điện học &amp; Quang học &amp; Cơ học:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <WrapPanel>
+                                    <Button Content="⚡ Mạch điện kín" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="CircuitComplete"/>
+                                    <Button Content="🔋 Nguồn Pin" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Battery"/>
+                                    <Button Content="▭ Điện trở R" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Resistor"/>
+                                    <Button Content="💡 Bóng đèn" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Lamp"/>
+                                    <Button Content="Ⓐ Ampe kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Ammeter"/>
+                                    <Button Content="Ⓥ Vôn kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Voltmeter"/>
+                                    <Button Content="⏻ Khóa K" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="Switch"/>
+                                    <Button Content="🔍 TK Hội tụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="ConvergingLens"/>
+                                    <Button Content="🔍 TK Phân kỳ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="DivergingLens"/>
+                                    <Button Content="➔ Vector Lực F" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="ForceVector"/>
+                                    <Button Content="⊿ Mặt phẳng nghiêng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="PhysicsSymbol_Click" Tag="InclinedPlane"/>
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <!-- 7. TEXT & MATH PROPERTIES -->
+                            <StackPanel x:Name="PropText" Visibility="Collapsed">
+                                <TextBlock Text="Chèn Văn bản Unicode &amp; Công thức Toán/Lý/Hóa:" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <Button Content="🔤 Mở trình soạn thảo Văn bản &amp; LaTeX" Style="{StaticResource ActionButtonStyle}" Padding="10,7" Margin="0,0,0,6" Click="BtnInsertTextMath_Click"/>
+                            </StackPanel>
+
+                            <!-- 8. AI PROPERTIES: TYPED HANDWRITING + AI PROMPT & DRAW -->
+                            <StackPanel x:Name="PropAi" Visibility="Collapsed">
+                                <TextBlock Text="✨ ĐỌC CHỮ VIẾT → ĐÁNH MÁY THẲNG HÀNG" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
+                                <TextBlock Text="Chọn Font chữ đánh máy:" FontSize="11.5" Margin="0,0,0,2"/>
+                                <ComboBox x:Name="CmbTypedFont" Margin="0,0,0,6" SelectionChanged="CmbTypedFont_SelectionChanged"/>
+
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Cỡ chữ:" FontSize="11"/>
+                                        <ComboBox x:Name="CmbTypedSize" SelectedIndex="2">
+                                            <ComboBoxItem Content="18"/>
+                                            <ComboBoxItem Content="22"/>
+                                            <ComboBoxItem Content="26"/>
+                                            <ComboBoxItem Content="32"/>
+                                            <ComboBoxItem Content="40"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Chế độ phụ:" FontSize="11"/>
+                                        <ComboBox x:Name="CmbBeautifyMode" SelectedIndex="0" SelectionChanged="CmbBeautifyMode_SelectionChanged">
+                                            <ComboBoxItem Content="Đánh máy theo hàng" Tag="HandwritingToText"/>
+                                            <ComboBoxItem Content="Nét tay nhẹ" Tag="Light"/>
+                                            <ComboBoxItem Content="Nét tay tiêu chuẩn" Tag="Standard"/>
+                                            <ComboBoxItem Content="Thanh đậm" Tag="TeacherBoard"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </Grid>
+
+                                <CheckBox x:Name="ChkAutoBeautify" Content="Tự động chuyển khi ngừng viết" Margin="0,0,0,6" Checked="ChkAutoBeautify_Changed" Unchecked="ChkAutoBeautify_Changed"/>
+
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="⌨ Chuyển sang đánh máy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyPreview_Click"/>
+                                    <Button Content="🎯 Khoanh vùng chữ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyLasso_Click"/>
+                                    <Button Content="↩ Hoàn nguyên nét gốc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyRevert_Click"/>
+                                </WrapPanel>
+
+                                <Separator Margin="0,2,0,8"/>
+                                <TextBlock Text="🤖 HỎI AI &amp; DÁN ĐỀ BÀI (CHỮ HOẶC ẢNH CHỤP)" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                <WrapPanel Margin="0,0,0,5">
+                                    <Button Content="📋 Dán đề (Chữ/Ảnh)" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnPasteAiInput_Click" ToolTip="Dán câu hỏi văn bản hoặc ảnh chụp màn hình từ Clipboard (Ctrl+V)"/>
+                                    <Button Content="🖼 Chọn ảnh đề bài" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnPickAiImage_Click"/>
+                                </WrapPanel>
+                                <Border x:Name="BorderAiImagePreview" Visibility="Collapsed" Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="6" Padding="6" Margin="0,0,0,6">
+                                    <DockPanel>
+                                        <Button Content="✕" DockPanel.Dock="Right" Style="{StaticResource ActionButtonStyle}" Padding="6,2" VerticalAlignment="Center" Click="BtnClearAiImage_Click" ToolTip="Xóa ảnh đính kèm"/>
+                                        <Image x:Name="ImgAiPreview" Width="54" Height="42" Stretch="Uniform" DockPanel.Dock="Left" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="TxtAiImageInfo" Text="Đã dán ảnh đề bài" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="11"/>
+                                    </DockPanel>
+                                </Border>
+                                <TextBox x:Name="TxtAiPrompt" Height="64" AcceptsReturn="True" TextWrapping="Wrap" Padding="6" FontSize="12.5"
+                                         Text="Cho hình chóp S.ABCD" PreviewKeyDown="TxtAiPrompt_PreviewKeyDown" Margin="0,0,0,6"/>
+                                <Button Content="🚀 Phân tích &amp; Vẽ hình lên bảng" Style="{StaticResource ActionButtonStyle}" Padding="8,6" Margin="0,0,0,6" Click="BtnAskAiPrompt_Click"/>
+                                <TextBox x:Name="TxtAiReply" Height="105" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                         Padding="6" FontSize="12" Margin="0,0,0,6"/>
+                                <Button x:Name="BtnPasteAiReply" Content="📌 Dán kết quả AI lên bảng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnPasteAiReply_Click"/>
+
+                                <WrapPanel>
+                                    <Button Content="🔺 Hình tay → Chuẩn" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="BtnRecognizeShape_Click"/>
+                                    <Button Content="∑ Chữ → LaTeX" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="BtnRecognizeMath_Click"/>
+                                    <Button Content="📋 Tóm tắt bảng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="BtnSummarizeBoard_Click"/>
+                                    <Button Content="❓ Tạo câu hỏi" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="BtnGenerateQuestions_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- HIDDEN/BOUND EXTRA SLIDER FOR COMPATIBILITY -->
+        <Slider x:Name="SldBeautifyIntensity" Visibility="Collapsed" Minimum="10" Maximum="100" Value="85" ValueChanged="SldBeautifyIntensity_ValueChanged"/>
+
+        <!-- ==================== POPUPS ==================== -->
+        <Popup x:Name="PopupFile" PlacementTarget="{Binding ElementName=BtnMenuPopup}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="6" Width="245" Effect="{StaticResource FloatingShadow}">
+                <StackPanel>
+                    <TextBlock Text="TỆP &amp; CÀI ĐẶT" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <Button x:Name="BtnNewDoc" Content="📄 Tạo bảng mới" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnNewDoc_Click"/>
+                    <Button x:Name="BtnOpenDoc" Content="📂 Mở dự án (.bhtwb)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnOpenDoc_Click"/>
+                    <Button x:Name="BtnSaveAsDoc" Content="💾 Lưu thành..." Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnSaveAsDoc_Click"/>
+                    <Separator Margin="0,2,0,8"/>
+                    <Button Content="📤 Xuất PDF (1 hoặc nhiều trang)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnExportPdf_Click"/>
+                    <Button Content="📷 Xuất ảnh PNG / JPG" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnExportImage_Click"/>
+                    <Separator Margin="0,2,0,8"/>
+                    <ComboBox x:Name="CmbTheme" SelectionChanged="CmbTheme_SelectionChanged">
+                        <ComboBoxItem Content="Giao diện Sáng" Tag="Light"/>
+                        <ComboBoxItem Content="Giao diện Tối" Tag="Dark"/>
+                        <ComboBoxItem Content="Trình chiếu" Tag="Presentation"/>
+                    </ComboBox>
+                </StackPanel>
+            </Border>
+        </Popup>
+
+        <Popup x:Name="PopupInsert" PlacementTarget="{Binding ElementName=BtnInsertPopup}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="10" Margin="6" Width="230" Effect="{StaticResource FloatingShadow}">
+                <StackPanel>
+                    <Button Content="📑 Nhập PDF (viết trực tiếp)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnInsertPdf_Click"/>
+                    <Button Content="🖼 Chèn ảnh (PNG, JPG, SVG)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnInsertImage_Click"/>
+                    <Button Content="📘 Nhập Word (.docx)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnInsertWord_Click"/>
+                    <Button Content="∑ Văn bản &amp; Công thức Toán" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,5" Click="BtnInsertTextMath_Click"/>
+                    <Button Content="🎬 Chèn Video bài giảng" Style="{StaticResource ActionButtonStyle}" Click="BtnInsertVideo_Click"/>
+                </StackPanel>
+            </Border>
+        </Popup>
+
+        <Popup x:Name="PopupClassroom" PlacementTarget="{Binding ElementName=BtnClassroomPopup}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="6" Width="275" Effect="{StaticResource FloatingShadow}">
+                <StackPanel>
+                    <TextBlock Text="NỀN BẢNG &amp; GIẤY VIẾT" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox x:Name="CmbBackground" Margin="0,0,0,8" SelectionChanged="CmbBackground_SelectionChanged">
+                        <ComboBoxItem Content="Bảng trắng" Tag="Whiteboard"/>
+                        <ComboBoxItem Content="Bảng đen phấn" Tag="Blackboard"/>
+                        <ComboBoxItem Content="Giấy kẻ ngang" Tag="LinedPaper"/>
+                        <ComboBoxItem Content="Giấy ô vuông" Tag="SquareGrid"/>
+                        <ComboBoxItem Content="Giấy ô ly" Tag="PrimaryGrid"/>
+                        <ComboBoxItem Content="Giấy chấm" Tag="DottedPaper"/>
+                        <ComboBoxItem Content="Nền tùy chỉnh..." Tag="Custom"/>
+                    </ComboBox>
+                    <WrapPanel Margin="0,0,0,8">
+                        <Button Content="⏱ Đồng hồ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnTimer_Click"/>
+                        <Button Content="🎲 Chọn HS" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnStudentPicker_Click"/>
+                        <Button Content="🎭 Rèm che đáp án" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnInsertMask_Click"/>
+                        <Button Content="📸 Chụp ảnh bảng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnSnapshot_Click"/>
+                        <Button x:Name="BtnRecordVideo" Content="🔴 Ghi hình bài giảng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnRecordVideo_Click"/>
+                    </WrapPanel>
+                    <Separator Margin="0,2,0,8"/>
+                    <TextBlock Text="TRÌNH CHIẾU TỪNG BƯỚC" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <WrapPanel>
+                        <Button x:Name="BtnStartReveal" Content="▶ Bắt đầu" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnStartReveal_Click"/>
+                        <Button Content="◀ Lùi" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnPrevReveal_Click"/>
+                        <Button Content="▶ Tiếp" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnNextReveal_Click"/>
+                        <Button Content="✕ Hiện hết" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnExitReveal_Click"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
+
+        <Popup x:Name="PopupPages" PlacementTarget="{Binding ElementName=BtnPagesPopup}" Placement="Top" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{DynamicResource PanelBgBrush}" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="10" Margin="6" Width="220" Effect="{StaticResource FloatingShadow}">
+                <StackPanel>
+                    <Button Content="📑 Nhân bản trang hiện tại" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,4" Click="BtnDuplicatePage_Click"/>
+                    <Button Content="⬅ Đưa trang sang trái" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,4" Click="BtnMovePageLeft_Click"/>
+                    <Button Content="➡ Đưa trang sang phải" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,4" Click="BtnMovePageRight_Click"/>
+                    <Button Content="100% Thu phóng mặc định" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,4" Click="BtnZoomReset_Click"/>
+                    <Button Content="🗑 Xóa trang hiện tại" Style="{StaticResource ActionButtonStyle}" Click="BtnDeletePage_Click"/>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</Window>

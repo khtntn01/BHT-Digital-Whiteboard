@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BHT.Core\BHT.Core.csproj" />
+    <ProjectReference Include="..\..\src\BHT.Settings\BHT.Settings.csproj" />
+    <ProjectReference Include="..\..\src\BHT.InkEngine\BHT.InkEngine.csproj" />
+    <ProjectReference Include="..\..\src\BHT.DocumentManager\BHT.DocumentManager.csproj" />
+    <ProjectReference Include="..\..\src\BHT.DrawingTools\BHT.DrawingTools.csproj" />
+    <ProjectReference Include="..\..\src\BHT.PdfAndMedia\BHT.PdfAndMedia.csproj" />
+    <ProjectReference Include="..\..\src\BHT.ExportEngine\BHT.ExportEngine.csproj" />
+    <ProjectReference Include="..\..\src\BHT.AI.Handwriting\BHT.AI.Handwriting.csproj" />
+    <ProjectReference Include="..\..\src\BHT.AI.Recognition\BHT.AI.Recognition.csproj" />
+    <ProjectReference Include="..\..\src\BHT.Presentation\BHT.Presentation.csproj" />
+    <ProjectReference Include="..\..\src\BHT.Whiteboard\BHT.Whiteboard.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

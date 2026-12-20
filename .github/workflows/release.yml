@@ -1,0 +1,47 @@
+name: Build & Publish BHT Digital Whiteboard Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run unit tests
+        run: dotnet test -m:1
+
+      - name: Publish Portable & Setup EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist\BHT_Digital_Whiteboard_Portable\samples" | Out-Null
+          dotnet publish "src\BHT.Whiteboard\BHT.Whiteboard.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -o "dist\BHT_Digital_Whiteboard_Portable"
+          Copy-Item -Path "samples\*" -Destination "dist\BHT_Digital_Whiteboard_Portable\samples" -Force
+          Get-ChildItem -Path "dist\BHT_Digital_Whiteboard_Portable" -Filter "*.pdb" -Recurse | Remove-Item -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "dist\BHT_Digital_Whiteboard_Portable").Path, (Join-Path $PWD "dist\BHT_Digital_Whiteboard_Portable.zip"))
+          Copy-Item -Path "dist\BHT_Digital_Whiteboard_Portable.zip" -Destination "installer\payload.zip" -Force
+          dotnet publish "installer\BHT.Installer\BHT.Installer.csproj" -c Release -r win-x64 --self-contained true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o "installer\out"
+          Copy-Item -Path "installer\out\BHT_Digital_Whiteboard_Setup.exe" -Destination "dist\BHT_Digital_Whiteboard_Setup.exe" -Force
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/BHT_Digital_Whiteboard_Setup.exe
+            dist/BHT_Digital_Whiteboard_Portable.zip

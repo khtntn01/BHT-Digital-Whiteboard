@@ -1,0 +1,46 @@
+<Window x:Class="BHT.Installer.InstallerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cài đặt BHT Digital Whiteboard"
+        Width="600" Height="440" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#FFF8FAFC" Foreground="#FF0F172A">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#FF1E40AF" CornerRadius="10" Padding="16" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock x:Name="TxtBannerTitle" Text="BHT DIGITAL WHITEBOARD" FontSize="20" FontWeight="Bold" Foreground="White"/>
+                <TextBlock x:Name="TxtBannerSub" Text="Phần mềm Bảng viết Điện tử Thông minh dành cho Giáo viên — Windows 10/11"
+                           Foreground="#FFDBEAFE" FontSize="12.5" Margin="0,4,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="PanelInstallOptions" Grid.Row="1">
+            <TextBlock Text="Thư mục cài đặt:" FontWeight="SemiBold" Margin="0,0,0,4"/>
+            <DockPanel Margin="0,0,0,12">
+                <Button DockPanel.Dock="Right" Content="Chọn..." Width="75" Margin="8,0,0,0" Click="BtnBrowse_Click"/>
+                <TextBox x:Name="TxtInstallDir" Padding="8,6" FontSize="13"/>
+            </DockPanel>
+
+            <CheckBox x:Name="ChkDesktop" Content="Tạo lối tắt trên màn hình Desktop" IsChecked="True" Margin="0,4"/>
+            <CheckBox x:Name="ChkStartMenu" Content="Tạo lối tắt trong Start Menu" IsChecked="True" Margin="0,4"/>
+            <CheckBox x:Name="ChkFileAssoc" Content="Liên kết định dạng dự án bảng viết (.bhtwb)" IsChecked="True" Margin="0,4"/>
+            <CheckBox x:Name="ChkLaunchAfter" Content="Khởi chạy phần mềm ngay sau khi cài đặt" IsChecked="True" Margin="0,10,0,8"/>
+
+            <ProgressBar x:Name="PrgInstall" Height="16" Minimum="0" Maximum="100" Value="0" Margin="0,10,0,6"/>
+            <TextBlock x:Name="TxtStatus" Text="Sẵn sàng cài đặt kèm bộ bài giảng mẫu." Foreground="#FF475569" FontSize="12.5"/>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button x:Name="BtnAction" Content="Cài đặt ngay" Width="140" Height="36"
+                    Background="#FF2563EB" Foreground="White" FontWeight="Bold" BorderThickness="0"
+                    Click="BtnAction_Click"/>
+            <Button x:Name="BtnClose" Content="Đóng" Width="90" Height="36" Margin="10,0,0,0" Click="BtnClose_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BHT.AI.Handwriting/BHT.AI.Handwriting.csproj" />
+    <Project Path="src/BHT.AI.Recognition/BHT.AI.Recognition.csproj" />
+    <Project Path="src/BHT.Core/BHT.Core.csproj" />
+    <Project Path="src/BHT.DocumentManager/BHT.DocumentManager.csproj" />
+    <Project Path="src/BHT.DrawingTools/BHT.DrawingTools.csproj" />
+    <Project Path="src/BHT.ExportEngine/BHT.ExportEngine.csproj" />
+    <Project Path="src/BHT.InkEngine/BHT.InkEngine.csproj" />
+    <Project Path="src/BHT.PdfAndMedia/BHT.PdfAndMedia.csproj" />
+    <Project Path="src/BHT.Presentation/BHT.Presentation.csproj" />
+    <Project Path="src/BHT.Settings/BHT.Settings.csproj" />
+    <Project Path="src/BHT.Whiteboard/BHT.Whiteboard.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BHT.Tests/BHT.Tests.csproj" />
+  </Folder>
+</Solution>

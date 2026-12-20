@@ -1,0 +1,13 @@
+# .NET / WPF build outputs
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+installer/out/
+installer/stage/
+installer/payload.zip
+
+# Packaged binaries (>100MB distributed via GitHub Releases, built locally in dist/)
+dist/

@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>BHT.Whiteboard</RootNamespace>
+    <AssemblyName>BHTDigitalWhiteboard</AssemblyName>
+    <ApplicationTitle>BHT Digital Whiteboard</ApplicationTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BHT.Core\BHT.Core.csproj" />
+    <ProjectReference Include="..\BHT.Settings\BHT.Settings.csproj" />
+    <ProjectReference Include="..\BHT.InkEngine\BHT.InkEngine.csproj" />
+    <ProjectReference Include="..\BHT.DocumentManager\BHT.DocumentManager.csproj" />
+    <ProjectReference Include="..\BHT.DrawingTools\BHT.DrawingTools.csproj" />
+    <ProjectReference Include="..\BHT.PdfAndMedia\BHT.PdfAndMedia.csproj" />
+    <ProjectReference Include="..\BHT.ExportEngine\BHT.ExportEngine.csproj" />
+    <ProjectReference Include="..\BHT.AI.Handwriting\BHT.AI.Handwriting.csproj" />
+    <ProjectReference Include="..\BHT.AI.Recognition\BHT.AI.Recognition.csproj" />
+    <ProjectReference Include="..\BHT.Presentation\BHT.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

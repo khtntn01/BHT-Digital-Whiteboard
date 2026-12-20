@@ -1,0 +1,2353 @@
+﻿using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using BHT.AI.Handwriting;
+using BHT.AI.Recognition;
+using BHT.Core.Canvas;
+using BHT.Core.Models;
+using BHT.Core.UndoRedo;
+using BHT.DocumentManager;
+using BHT.DrawingTools;
+using BHT.ExportEngine;
+using BHT.InkEngine;
+using BHT.PdfAndMedia;
+using BHT.Presentation;
+using BHT.Settings;
+
+namespace BHT.Whiteboard;
+
+public partial class MainWindow : Window
+{
+    private readonly SettingsService _settingsService = new();
+    private readonly List<BoardDocument> _openBoards = new();
+    private readonly Dictionary<Guid, string?> _boardFilePaths = new();
+    private readonly Dictionary<Guid, UndoRedoManager> _pageUndoManagers = new();
+    private readonly BoardCanvasController _canvasController;
+    private readonly AutoSaveService _autoSaveService;
+    private readonly HandwritingBeautifierService _beautifierService = new();
+    private readonly MathExpressionRecognizer _mathRecognizer = new();
+    private readonly TeachingAssistantService _teachingAssistant = new();
+    private readonly PresentationRevealController _revealController = new();
+    private readonly LectureRecorderService _recorderService = new();
+    private readonly System.Windows.Threading.DispatcherTimer _autoBeautifyTimer;
+    private readonly List<Guid> _pendingAutoBeautifyIds = new();
+
+    private int _activeBoardIndex;
+    private bool _hasUnsavedChanges;
+    private bool _isFullscreen;
+    private WindowState _prevWindowState;
+    private WindowStyle _prevWindowStyle;
+    private bool _isInitializing = true;
+    private bool _isUpdatingInspector;
+    private System.Windows.Media.Imaging.BitmapSource? _pendingAiImage;
+
+    private BoardDocument ActiveBoard => _openBoards[_activeBoardIndex];
+    private BoardPage ActivePage => ActiveBoard.ActivePage;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        _canvasController = new BoardCanvasController(InkSurface)
+        {
+            ElementExtraRenderer = ElementVisualRenderer.RenderElement
+        };
+        _canvasController.SelectionChanged += (_, _) => UpdateSelectionSizeReadout();
+        _openBoards.Add(new BoardDocument { Title = "Bảng giảng dạy 1" });
+        ThemeManager.ApplyTheme(_settingsService.Current.Theme);
+
+        _autoSaveService = new AutoSaveService(
+            () => _openBoards,
+            () => _hasUnsavedChanges,
+            _settingsService.Current.AutoSaveIntervalSeconds);
+        _autoSaveService.AutoSaved += (_, dt) =>
+        {
+            TxtSaveStatus.Text = $"● Tự động lưu lúc {dt:HH:mm:ss}";
+        };
+
+        PopulateTypedFontsCombo();
+        BuildColorSwatches();
+        BuildInspectorColorSwatches();
+        BuildPenPresets();
+        SyncSettingsToUi();
+        SyncGeometryToolHighlights();
+        BindCurrentPageToSurface();
+        RebuildBoardTabs();
+        ShowRightPropertiesFor("Pen");
+
+        InkSurface.ViewportChanged += (_, _) => UpdateZoomLabel();
+        InkSurface.BoardContentModified += (_, _) => MarkDirty();
+        InkSurface.StrokeCommitted += InkSurface_StrokeCommitted;
+        InkSurface.LassoCompleted += InkSurface_LassoCompleted;
+        QuickPenBlack.IsChecked = true;
+
+        _autoBeautifyTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(500, _settingsService.Current.AutoBeautifyIdleMs))
+        };
+        _autoBeautifyTimer.Tick += (_, _) => RunAutoBeautifyPending();
+
+        KeyDown += MainWindow_KeyDown;
+        Drop += MainWindow_Drop;
+        InkSurface.PreviewMouseLeftButtonDown += (s, args) =>
+        {
+            if (args.ClickCount == 2) InkSurface_MouseDoubleClick(s, args);
+        };
+        Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
+
+        _autoSaveService.Start();
+        _isInitializing = false;
+    }
+
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        // Offer recovery if unsaved autosave snapshot exists from an unexpected shutdown
+        var recovered = _autoSaveService.LoadRecoverableDocuments();
+        if (recovered.Count > 0)
+        {
+            var res = MessageBox.Show(
+                $"Phát hiện {recovered.Count} bảng viết tự động lưu từ phiên trước. Bạn có muốn khôi phục không?",
+                "Khôi phục dữ liệu tự động lưu",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (res == MessageBoxResult.Yes)
+            {
+                _openBoards.Clear();
+                foreach (var (_, doc) in recovered)
+                    _openBoards.Add(doc);
+                _activeBoardIndex = 0;
+                RebuildBoardTabs();
+                BindCurrentPageToSurface();
+                TxtSaveStatus.Text = "● Đã khôi phục bản tự động lưu";
+            }
+            else
+            {
+                _autoSaveService.ClearRecoveryFiles();
+            }
+        }
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (_recorderService.IsRecording) _recorderService.Stop();
+        _recorderService.Dispose();
+        _autoSaveService.RunAutoSave();
+        _autoSaveService.Dispose();
+        _settingsService.Save();
+    }
+
+    private void MarkDirty()
+    {
+        _hasUnsavedChanges = true;
+        TxtSaveStatus.Text = "● Có thay đổi chưa lưu";
+        UpdateUndoRedoButtons();
+    }
+
+    private UndoRedoManager GetUndoManager(BoardPage page)
+    {
+        if (!_pageUndoManagers.TryGetValue(page.Id, out var mgr))
+        {
+            mgr = new UndoRedoManager();
+            mgr.HistoryChanged += (_, _) =>
+            {
+                _hasUnsavedChanges = true;
+                UpdateUndoRedoButtons();
+            };
+            _pageUndoManagers[page.Id] = mgr;
+        }
+        return mgr;
+    }
+
+    private void BindCurrentPageToSurface()
+    {
+        var page = ActivePage;
+        var undo = GetUndoManager(page);
+        _canvasController.Selection.Clear();
+        InkSurface.BindPage(page, undo);
+
+        RefreshPageSelectorUi();
+        UpdateZoomLabel();
+        UpdateUndoRedoButtons();
+
+        foreach (ComboBoxItem item in CmbBackground.Items)
+        {
+            if (item.Tag?.ToString() == page.BackgroundStyle.ToString())
+            {
+                CmbBackground.SelectedItem = item;
+                break;
+            }
+        }
+    }
+
+    private void RefreshPageSelectorUi()
+    {
+        _isInitializing = true;
+        CmbPages.Items.Clear();
+        for (int i = 0; i < ActiveBoard.Pages.Count; i++)
+        {
+            CmbPages.Items.Add($"{i + 1}. {ActiveBoard.Pages[i].Title}");
+        }
+        CmbPages.SelectedIndex = ActiveBoard.ActivePageIndex;
+        TxtPageIndicator.Text = $"({ActiveBoard.ActivePageIndex + 1} / {ActiveBoard.Pages.Count})";
+        _isInitializing = false;
+    }
+
+    private void UpdateZoomLabel() => TxtZoom.Text = $"{Math.Round(InkSurface.Transform.Zoom * 100)}%";
+
+    private void UpdateUndoRedoButtons()
+    {
+        var undo = GetUndoManager(ActivePage);
+        BtnUndo.IsEnabled = undo.CanUndo;
+        BtnRedo.IsEnabled = undo.CanRedo;
+    }
+
+    private void BuildColorSwatches()
+    {
+        ColorSwatchesPanel.Children.Clear();
+        foreach (var hex in _settingsService.Current.CustomColorPalette)
+        {
+            var color = StrokeGeometryBuilder.ParseColor(hex, 1.0);
+            var btn = new Button
+            {
+                Width = 26,
+                Height = 26,
+                Margin = new Thickness(0, 0, 5, 5),
+                Background = new SolidColorBrush(color),
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                Tag = hex,
+                ToolTip = hex
+            };
+            btn.Click += (_, _) =>
+            {
+                InkSurface.CurrentColorHex = hex;
+                if (_canvasController.Selection.HasSelection)
+                {
+                    _canvasController.Selection.RecolorSelection(ActivePage, hex);
+                    InkSurface.RedrawAll();
+                    MarkDirty();
+                }
+            };
+            ColorSwatchesPanel.Children.Add(btn);
+        }
+        BuildInspectorColorSwatches();
+    }
+
+    private void BuildInspectorColorSwatches()
+    {
+        if (SelShapeStrokeColors == null || SelShapeFillColors == null || SelTextColors == null || SelStrokeColors == null)
+            return;
+
+        string[] strokePalette = { "#FF111827", "#FF1E40AF", "#FFDC2626", "#FF059669", "#FFD97706", "#FF7C3AED", "#FF0891B2", "#FFFFFFFF" };
+        string[] fillPalette = { "#00000000", "#FFDBEAFE", "#FFFEF9C3", "#FFD1FAE5", "#FFFCE7F3", "#FFE2E8F0", "#FFFFFFFF" };
+
+        PopulateMiniSwatches(SelShapeStrokeColors, strokePalette, hex => ApplySelectedShapeColor(hex, isFill: false));
+        PopulateMiniSwatches(SelShapeFillColors, fillPalette, hex => ApplySelectedShapeColor(hex, isFill: true));
+        PopulateMiniSwatches(SelTextColors, strokePalette, ApplySelectedTextColor);
+        PopulateMiniSwatches(SelStrokeColors, strokePalette, ApplySelectedStrokeColor);
+        if (Sel3DColors != null)
+            PopulateMiniSwatches(Sel3DColors, strokePalette, ApplySelected3DColor);
+    }
+
+    private static void PopulateMiniSwatches(Panel host, string[] palette, Action<string> onPick)
+    {
+        host.Children.Clear();
+        foreach (var hex in palette)
+        {
+            bool transparent = hex.StartsWith("#00", StringComparison.OrdinalIgnoreCase);
+            var btn = new Button
+            {
+                Width = 22,
+                Height = 22,
+                Margin = new Thickness(0, 0, 4, 4),
+                Background = transparent ? Brushes.White : new SolidColorBrush(StrokeGeometryBuilder.ParseColor(hex, 1.0)),
+                Content = transparent ? "∅" : null,
+                FontSize = 11,
+                Padding = new Thickness(0),
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                ToolTip = transparent ? "Không tô nền" : hex
+            };
+            btn.Click += (_, _) => onPick(hex);
+            host.Children.Add(btn);
+        }
+    }
+
+    private void BuildPenPresets()
+    {
+        PenPresetsPanel.Children.Clear();
+        foreach (var preset in _settingsService.Current.FavoritePens)
+        {
+            var btn = new Button
+            {
+                Content = preset.Name,
+                Style = (Style)FindResource("ActionButtonStyle"),
+                Margin = new Thickness(0, 0, 4, 4),
+                Padding = new Thickness(8, 4, 8, 4),
+                FontSize = 11.5
+            };
+            btn.Click += (_, _) => ApplyPenPreset(preset);
+            PenPresetsPanel.Children.Add(btn);
+        }
+    }
+
+    private void ApplyPenPreset(PenPreset preset)
+    {
+        InkSurface.CurrentTool = ActiveTool.Pen;
+        InkSurface.CurrentPenType = preset.PenType;
+        InkSurface.CurrentColorHex = preset.ColorHex;
+        InkSurface.CurrentThickness = preset.Thickness;
+        InkSurface.CurrentOpacity = preset.Opacity;
+        InkSurface.UsePressure = preset.UsePressure;
+        InkSurface.UseTilt = preset.UseTilt;
+
+        SldThickness.Value = preset.Thickness;
+        SldOpacity.Value = preset.Opacity * 100.0;
+        ChkPressure.IsChecked = preset.UsePressure;
+        ChkTilt.IsChecked = preset.UseTilt;
+
+        SelectLeftToolToggle(ToolPen);
+        HighlightPenTypeToggle(preset.PenType);
+    }
+
+    private void SyncSettingsToUi()
+    {
+        var s = _settingsService.Current;
+        ChkPalmRejection.IsChecked = s.PalmRejectionEnabled;
+        InkSurface.PalmRejectionEnabled = s.PalmRejectionEnabled;
+        SldEraserSize.Value = s.EraserRadius;
+        InkSurface.EraserRadius = s.EraserRadius;
+
+        foreach (ComboBoxItem item in CmbTheme.Items)
+        {
+            if (item.Tag?.ToString() == s.Theme.ToString())
+            {
+                CmbTheme.SelectedItem = item;
+                break;
+            }
+        }
+    }
+
+    private void RebuildBoardTabs()
+    {
+        BoardTabsPanel.Children.Clear();
+        for (int i = 0; i < _openBoards.Count; i++)
+        {
+            int index = i;
+            var doc = _openBoards[i];
+            var btn = new ToggleButton
+            {
+                Content = doc.Title,
+                IsChecked = i == _activeBoardIndex,
+                Style = (Style)FindResource("PillToggleStyle"),
+                Margin = new Thickness(0, 0, 4, 0),
+                Padding = new Thickness(10, 3, 10, 3)
+            };
+            btn.Click += (_, _) =>
+            {
+                _activeBoardIndex = index;
+                RebuildBoardTabs();
+                BindCurrentPageToSurface();
+            };
+            BoardTabsPanel.Children.Add(btn);
+        }
+    }
+
+    #region Event Handlers
+
+    private void MainWindow_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F11) { ToggleFullscreen(); return; }
+        if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
+
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) BtnUndo_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) BtnRedo_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) BtnSaveDoc_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) BtnOpenDoc_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C) BtnCopy_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.X) BtnCut_Click(sender, e);
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V) BtnPaste_Click(sender, e);
+        else if (e.Key == Key.Delete) BtnDeleteSelection_Click(sender, e);
+    }
+
+    private void HorizontalTool_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        if (sender is not ToggleButton tb) return;
+        string key = tb.Tag?.ToString() ?? "Pen";
+
+        SelectLeftToolToggle(tb);
+        ClearQuickPenChecks();
+        ShowRightPropertiesFor(key);
+
+        if (key != "Select" && _canvasController.Selection.HasSelection)
+            _canvasController.Selection.Clear();
+
+        switch (key)
+        {
+            case "Pen":
+                InkSurface.CurrentTool = ActiveTool.Pen;
+                break;
+            case "Eraser":
+                InkSurface.CurrentTool = ActiveTool.Eraser;
+                break;
+            case "Select":
+                InkSurface.CurrentTool = ActiveTool.Select;
+                UpdateSelectionSizeReadout();
+                break;
+            case "HandPan":
+                InkSurface.CurrentTool = ActiveTool.HandPan;
+                break;
+            case "Geometry":
+                InkSurface.CurrentTool = ActiveTool.Shape;
+                SyncGeometryToolHighlights();
+                break;
+            case "Graph":
+            case "Physics":
+                InkSurface.CurrentTool = ActiveTool.Pen;
+                break;
+            case "Text":
+                InkSurface.CurrentTool = ActiveTool.Select;
+                OpenTextOrMathDialog(false, 120, 120);
+                break;
+            case "AI":
+                InkSurface.CurrentTool = ActiveTool.BeautifyLasso;
+                break;
+        }
+        InkSurface.RefreshOverlay();
+    }
+
+    private void ShowRightPropertiesFor(string key)
+    {
+        StackPanel[] panels = { PropPen, PropEraser, PropSelect, PropGeometry, PropGraph, PropPhysics, PropText, PropAi };
+        foreach (var p in panels)
+            if (p != null) p.Visibility = Visibility.Collapsed;
+
+        switch (key)
+        {
+            case "Pen":
+                PropPen.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "THUỘC TÍNH: BÚT VIẾT";
+                break;
+            case "Eraser":
+                PropEraser.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "THUỘC TÍNH: TẨY NÉT";
+                break;
+            case "Select":
+            case "HandPan":
+                PropSelect.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "THUỘC TÍNH: CHỌN & KÍCH THƯỚC";
+                break;
+            case "Geometry":
+                PropGeometry.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "CÔNG CỤ TOÁN HỌC & HÌNH";
+                break;
+            case "Graph":
+                PropGraph.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "CÔNG CỤ VẼ ĐỒ THỊ";
+                break;
+            case "Physics":
+                PropPhysics.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "CÔNG CỤ VẬT LÝ";
+                break;
+            case "Text":
+                PropText.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "VĂN BẢN & CÔNG THỨC";
+                break;
+            case "AI":
+                PropAi.Visibility = Visibility.Visible;
+                TxtPropHeader.Text = "TRỢ LÝ AI & ĐÁNH MÁY";
+                break;
+        }
+    }
+
+    private void BtnToggleRightPanel_Click(object sender, RoutedEventArgs e)
+    {
+        bool isVisible = RightPropertiesPanel.Visibility == Visibility.Visible;
+        RightPropertiesPanel.Visibility = isVisible ? Visibility.Collapsed : Visibility.Visible;
+        BtnToggleRightPanel.IsChecked = !isVisible;
+    }
+
+    private void PopulateTypedFontsCombo()
+    {
+        CmbTypedFont.Items.Clear();
+        CmbSelTextFont?.Items.Clear();
+        string[] preferred =
+        {
+            "Segoe UI", "Times New Roman", "Arial", "Tahoma",
+            "Cambria", "Calibri", "Consolas", "Segoe Print", "Segoe Script"
+        };
+        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in preferred)
+        {
+            CmbTypedFont.Items.Add(p);
+            CmbSelTextFont?.Items.Add(p);
+            added.Add(p);
+        }
+        foreach (var ff in Fonts.SystemFontFamilies.OrderBy(f => f.Source))
+        {
+            if (added.Add(ff.Source))
+            {
+                CmbTypedFont.Items.Add(ff.Source);
+                CmbSelTextFont?.Items.Add(ff.Source);
+            }
+        }
+
+        string def = _settingsService.Current.DefaultTypedFontFamily;
+        for (int i = 0; i < CmbTypedFont.Items.Count; i++)
+        {
+            if (string.Equals(CmbTypedFont.Items[i]?.ToString(), def, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbTypedFont.SelectedIndex = i;
+                return;
+            }
+        }
+        CmbTypedFont.SelectedIndex = 0;
+    }
+
+    private void CmbTypedFont_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing || CmbTypedFont.SelectedItem == null) return;
+        _settingsService.Current.DefaultTypedFontFamily = CmbTypedFont.SelectedItem.ToString() ?? "Segoe UI";
+        _settingsService.Save();
+    }
+
+    private string GetSelectedTypedFont() =>
+        CmbTypedFont?.SelectedItem?.ToString() ?? _settingsService.Current.DefaultTypedFontFamily;
+
+    private double GetSelectedTypedFontSize() =>
+        double.TryParse((CmbTypedSize?.SelectedItem as ComboBoxItem)?.Content?.ToString(),
+            System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 26;
+
+    private void PopupToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton tb) return;
+        string? popupName = tb.Tag?.ToString();
+        if (string.IsNullOrEmpty(popupName)) return;
+        if (FindName(popupName) is Popup popup)
+        {
+            bool next = !popup.IsOpen;
+            CloseAllPopups(except: popup);
+            popup.IsOpen = next;
+        }
+        tb.IsChecked = false;
+    }
+
+    private void QuickPenSlot_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        if (sender is not ToggleButton tb) return;
+        var parts = (tb.Tag?.ToString() ?? "").Split('|');
+        if (parts.Length < 4) return;
+
+        if (Enum.TryParse<PenType>(parts[0], out var penType) &&
+            double.TryParse(parts[2], System.Globalization.CultureInfo.InvariantCulture, out double thickness) &&
+            double.TryParse(parts[3], System.Globalization.CultureInfo.InvariantCulture, out double opacity))
+        {
+            InkSurface.CurrentTool = ActiveTool.Pen;
+            InkSurface.CurrentPenType = penType;
+            InkSurface.CurrentColorHex = parts[1];
+            InkSurface.CurrentThickness = thickness;
+            InkSurface.CurrentOpacity = opacity;
+
+            SldThickness.Value = thickness;
+            SldOpacity.Value = opacity * 100.0;
+            HighlightPenTypeToggle(penType);
+            SelectLeftToolToggle(ToolPen);
+            ShowRightPropertiesFor("Pen");
+
+            ClearQuickPenChecks();
+            tb.IsChecked = true;
+        }
+    }
+
+    private void QuickThickness_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && double.TryParse(b.Tag?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double val))
+        {
+            SldThickness.Value = val;
+        }
+    }
+
+    private void ClearQuickPenChecks()
+    {
+        ToggleButton[] dots = { QuickPenBlack, QuickPenBlue, QuickPenRed, QuickPenHighlight };
+        foreach (var d in dots) d.IsChecked = false;
+    }
+
+    private void CloseAllPopups(Popup? except = null)
+    {
+        Popup[] all = { PopupFile, PopupInsert, PopupClassroom, PopupPages };
+        foreach (var p in all)
+        {
+            if (p != null && !ReferenceEquals(p, except))
+                p.IsOpen = false;
+        }
+    }
+
+    private void SelectLeftToolToggle(ToggleButton active)
+    {
+        ToggleButton[] all = { ToolPen, ToolEraser, ToolSelect, ToolHandPan, ToolShape, ToolGraph, ToolPhysics, ToolText, ToolBeautify };
+        foreach (var b in all) b.IsChecked = ReferenceEquals(b, active);
+    }
+
+    private void PenType_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton tb) return;
+        if (Enum.TryParse<PenType>(tb.Tag?.ToString(), out var penType))
+        {
+            InkSurface.CurrentTool = ActiveTool.Pen;
+            InkSurface.CurrentPenType = penType;
+            SelectLeftToolToggle(ToolPen);
+            HighlightPenTypeToggle(penType);
+            if (penType == PenType.Highlighter && SldOpacity.Value > 60)
+                SldOpacity.Value = 42;
+            else if (penType != PenType.Highlighter && SldOpacity.Value < 60)
+                SldOpacity.Value = 100;
+        }
+    }
+
+    private void HighlightPenTypeToggle(PenType penType)
+    {
+        ToggleButton[] all = { PenRegular, PenFountain, PenHighlighter };
+        foreach (var b in all) b.IsChecked = b.Tag?.ToString() == penType.ToString();
+    }
+
+    private void EraserMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton tb) return;
+        if (Enum.TryParse<EraserMode>(tb.Tag?.ToString(), out var mode))
+        {
+            InkSurface.CurrentTool = ActiveTool.Eraser;
+            InkSurface.CurrentEraserMode = mode;
+            SelectLeftToolToggle(ToolEraser);
+            ToggleButton[] all = { ErasePartial, EraseWhole, EraseLasso };
+            foreach (var b in all) b.IsChecked = ReferenceEquals(b, tb);
+        }
+    }
+
+    private void SyncGeometryToolHighlights()
+    {
+        if (GeometryShapeButtonsPanel != null)
+        {
+            string activeShape = _canvasController.ActiveShapeKind.ToString();
+            foreach (var child in GeometryShapeButtonsPanel.Children.OfType<ToggleButton>())
+                child.IsChecked = string.Equals(child.Tag?.ToString(), activeShape, StringComparison.Ordinal);
+        }
+
+        if (GeometryInstrumentButtonsPanel != null)
+        {
+            string? activeInst = _canvasController.Instrument.IsVisible
+                ? _canvasController.Instrument.Kind.ToString()
+                : null;
+            foreach (var child in GeometryInstrumentButtonsPanel.Children.OfType<ToggleButton>())
+                child.IsChecked = activeInst != null && string.Equals(child.Tag?.ToString(), activeInst, StringComparison.Ordinal);
+        }
+    }
+
+    private void ShapeSelect_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && Enum.TryParse<ShapeKind>(btn.Tag?.ToString(), out var kind))
+        {
+            _canvasController.ActiveShapeKind = kind;
+            _canvasController.Selection.Clear();
+            InkSurface.CurrentTool = ActiveTool.Shape;
+            SelectLeftToolToggle(ToolShape);
+            SyncGeometryToolHighlights();
+            InkSurface.RefreshOverlay();
+            CloseAllPopups();
+        }
+    }
+
+    private void Instrument_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && Enum.TryParse<InstrumentKind>(btn.Tag?.ToString(), out var kind))
+        {
+            // Clicking an already-active instrument hides it; clicking another shows & highlights it
+            if (_canvasController.Instrument.IsVisible && _canvasController.Instrument.Kind == kind)
+            {
+                _canvasController.Instrument.IsVisible = false;
+                InkSurface.CurrentTool = ActiveTool.Shape;
+                SelectLeftToolToggle(ToolShape);
+            }
+            else
+            {
+                _canvasController.Instrument.Kind = kind;
+                _canvasController.Instrument.IsVisible = true;
+                _canvasController.Selection.Clear();
+                InkSurface.CurrentTool = ActiveTool.Select;
+            }
+            SyncGeometryToolHighlights();
+            InkSurface.RefreshOverlay();
+            CloseAllPopups();
+        }
+    }
+
+    private void BtnCompassDraw_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Instrument.Kind = InstrumentKind.Compass;
+        _canvasController.Instrument.IsVisible = true;
+        var circle = _canvasController.Instrument.CreateCircleFromCompass(
+            InkSurface.CurrentColorHex, InkSurface.CurrentThickness);
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, circle, "Vẽ đường tròn bằng Compa"));
+        _canvasController.Selection.Clear();
+        SyncGeometryToolHighlights();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        CloseAllPopups();
+    }
+
+    private void BtnHideInstrument_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Instrument.IsVisible = false;
+        SyncGeometryToolHighlights();
+        InkSurface.RefreshOverlay();
+        CloseAllPopups();
+    }
+
+    private void BtnClearPage_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var res = PartialEraserEngine.ClearAll(ActivePage);
+        if (res.HasChanges)
+        {
+            GetUndoManager(ActivePage).ExecuteCommand(new ReplaceStrokesCommand(ActivePage, res.Removed, res.Added, "Xóa hết nét bút"));
+            InkSurface.RefreshBakedStrokes();
+            MarkDirty();
+        }
+    }
+
+    private void BtnCut_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Selection.CutSelection(ActivePage, GetUndoManager(ActivePage));
+        InkSurface.RedrawAll();
+        MarkDirty();
+    }
+
+    private void BtnCopy_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Selection.CopySelection(ActivePage);
+    }
+
+    private void BtnPaste_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Selection.Paste(ActivePage, GetUndoManager(ActivePage));
+        InkSurface.RedrawAll();
+        MarkDirty();
+    }
+
+    private void BtnDeleteSelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_canvasController.Selection.HasSelection) return;
+        _canvasController.Selection.DeleteSelection(ActivePage, GetUndoManager(ActivePage));
+        InkSurface.RedrawAll();
+        UpdateSelectionSizeReadout();
+        MarkDirty();
+    }
+
+    private void UpdateSelectionSizeReadout()
+    {
+        if (TxtSelWidth == null || TxtSelHeight == null || TxtSelInfo == null) return;
+        _isUpdatingInspector = true;
+        try
+        {
+            if (Sel3DProps != null) Sel3DProps.Visibility = Visibility.Collapsed;
+            SelShapeProps.Visibility = Visibility.Collapsed;
+            SelTextProps.Visibility = Visibility.Collapsed;
+            SelStrokeProps.Visibility = Visibility.Collapsed;
+            SelMathMediaProps.Visibility = Visibility.Collapsed;
+            SelMathEditRow.Visibility = Visibility.Collapsed;
+            SelImageOpacityRow.Visibility = Visibility.Collapsed;
+
+            if (!_canvasController.Selection.HasSelection)
+            {
+                TxtSelInfo.Text = "Chưa chọn đối tượng. Bấm ⬚ Chọn và chạm vào đối tượng để chỉnh thuộc tính.";
+                return;
+            }
+
+            if (InkSurface.CurrentTool == ActiveTool.Select)
+            {
+                if (RightPropertiesPanel.Visibility != Visibility.Visible)
+                {
+                    RightPropertiesPanel.Visibility = Visibility.Visible;
+                    BtnToggleRightPanel.IsChecked = true;
+                }
+                if (PropSelect.Visibility != Visibility.Visible)
+                    ShowRightPropertiesFor("Select");
+            }
+
+            var bounds = _canvasController.Selection.GetSelectionBounds(ActivePage);
+            TxtSelWidth.Text = Math.Round(bounds.Width).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            TxtSelHeight.Text = Math.Round(bounds.Height).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (TxtSelPosX != null) TxtSelPosX.Text = Math.Round(bounds.X).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (TxtSelPosY != null) TxtSelPosY.Text = Math.Round(bounds.Y).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            TxtSelInfo.Text = $"Đang chọn {_canvasController.Selection.SelectedElementIds.Count} đối tượng & {_canvasController.Selection.SelectedStrokeIds.Count} nét.";
+
+            if (_canvasController.Selection.SelectedElementIds.Count == 1)
+            {
+                TxtShapeW.Text = TxtSelWidth.Text;
+                TxtShapeH.Text = TxtSelHeight.Text;
+            }
+
+            // Populate type-specific editable properties
+            var selElements = ActivePage.Elements
+                .Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id))
+                .ToList();
+            var selStrokes = ActivePage.Strokes
+                .Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id))
+                .ToList();
+
+            if (selElements.OfType<Solid3DElement>().FirstOrDefault() is Solid3DElement s3d && Sel3DProps != null)
+            {
+                Sel3DProps.Visibility = Visibility.Visible;
+                TxtSel3DInfo.Text = $"HÌNH KHÔNG GIAN 3D ({s3d.SolidKind})";
+                SldSel3DYaw.Value = Math.Clamp(s3d.YawDegrees, -180, 180);
+                SldSel3DPitch.Value = Math.Clamp(s3d.PitchDegrees, -75, 75);
+                TxtSel3DYawVal.Text = $"{Math.Round(s3d.YawDegrees)}°";
+                TxtSel3DPitchVal.Text = $"{Math.Round(s3d.PitchDegrees)}°";
+                ChkSel3DLabels.IsChecked = s3d.ShowLabels;
+                SldSel3DThickness.Value = Math.Clamp(s3d.StrokeThickness, 1, 10);
+            }
+
+            if (selElements.OfType<ShapeElement>().FirstOrDefault() is ShapeElement sh)
+            {
+                SelShapeProps.Visibility = Visibility.Visible;
+                TxtSelShapeLabel.Text = $"THUỘC TÍNH HÌNH ({sh.ShapeKind})";
+                SldSelShapeThickness.Value = Math.Clamp(sh.StrokeThickness, 1, 16);
+                ChkSelShapeDashed.IsChecked = sh.IsDashed || sh.ShapeKind == ShapeKind.DashedLine;
+                ChkSelAxisNumbers.Visibility = sh.ShapeKind == ShapeKind.CoordinateAxis ? Visibility.Visible : Visibility.Collapsed;
+                ChkSelAxisNumbers.IsChecked = sh.ShowGridNumbers;
+            }
+
+            if (selElements.OfType<TextElement>().FirstOrDefault() is TextElement te)
+            {
+                SelTextProps.Visibility = Visibility.Visible;
+                TxtSelTextContent.Text = te.Text;
+                TxtSelTextSize.Text = Math.Round(te.FontSize).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                ChkSelTextBold.IsChecked = te.IsBold;
+                ChkSelTextItalic.IsChecked = te.IsItalic;
+                ChkSelTextUnderline.IsChecked = te.IsUnderline;
+
+                for (int i = 0; i < CmbSelTextFont.Items.Count; i++)
+                {
+                    if (string.Equals(CmbSelTextFont.Items[i]?.ToString(), te.FontFamily, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbSelTextFont.SelectedIndex = i;
+                        break;
+                    }
+                }
+                foreach (ComboBoxItem item in CmbSelTextAlign.Items)
+                {
+                    if (string.Equals(item.Tag?.ToString(), te.Alignment, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbSelTextAlign.SelectedItem = item;
+                        break;
+                    }
+                }
+            }
+
+            if (selStrokes.FirstOrDefault() is StrokeData st)
+            {
+                SelStrokeProps.Visibility = Visibility.Visible;
+                SldSelStrokeThickness.Value = Math.Clamp(st.Thickness, 1, 24);
+                SldSelStrokeOpacity.Value = Math.Clamp(st.Opacity, 0.15, 1.0);
+                foreach (ComboBoxItem item in CmbSelStrokePenType.Items)
+                {
+                    if (string.Equals(item.Tag?.ToString(), st.PenType.ToString(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbSelStrokePenType.SelectedItem = item;
+                        break;
+                    }
+                }
+            }
+
+            if (selElements.OfType<MathElement>().FirstOrDefault() is MathElement me)
+            {
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                SelMathEditRow.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = "CÔNG THỨC TOÁN HỌC (LATEX)";
+                TxtSelLatex.Text = me.Latex;
+            }
+            else if (selElements.OfType<ImageElement>().FirstOrDefault() is ImageElement ie)
+            {
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                SelImageOpacityRow.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = "HÌNH ẢNH CHÈN TRÊN BẢNG";
+                SldSelMediaOpacity.Value = Math.Clamp(ie.Opacity, 0.1, 1.0);
+            }
+        }
+        finally
+        {
+            _isUpdatingInspector = false;
+        }
+    }
+
+    private void ApplySelectedShapeColor(string hex, bool isFill)
+    {
+        if (!_canvasController.Selection.HasSelection) return;
+        foreach (var el in ActivePage.Elements.OfType<ShapeElement>().Where(e => _canvasController.Selection.SelectedElementIds.Contains(e.Id)))
+        {
+            if (isFill) el.FillColorHex = hex;
+            else el.StrokeColorHex = hex;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void ApplySelectedTextColor(string hex)
+    {
+        foreach (var el in ActivePage.Elements.OfType<TextElement>().Where(e => _canvasController.Selection.SelectedElementIds.Contains(e.Id)))
+            el.ColorHex = hex;
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void ApplySelectedStrokeColor(string hex)
+    {
+        foreach (var st in ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)))
+            st.ColorHex = hex;
+        InkSurface.RefreshBakedStrokes();
+        MarkDirty();
+    }
+
+    private void ApplySelected3DColor(string hex)
+    {
+        if (_canvasController == null || !_canvasController.Selection.HasSelection) return;
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(e => _canvasController.Selection.SelectedElementIds.Contains(e.Id)))
+            s3d.StrokeColorHex = hex;
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void Sel3DProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges() || Sel3DProps == null) return;
+        double yaw = Math.Round(SldSel3DYaw.Value, 1);
+        double pitch = Math.Round(SldSel3DPitch.Value, 1);
+        TxtSel3DYawVal.Text = $"{yaw:0}°";
+        TxtSel3DPitchVal.Text = $"{pitch:0}°";
+        bool showLabels = ChkSel3DLabels.IsChecked == true;
+        double t = Math.Round(SldSel3DThickness.Value, 1);
+
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            s3d.YawDegrees = yaw;
+            s3d.PitchDegrees = pitch;
+            s3d.ShowLabels = showLabels;
+            s3d.StrokeThickness = t;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void Sel3DPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges() || sender is not Button b) return;
+        var parts = (b.Tag?.ToString() ?? "28|22").Split('|');
+        if (parts.Length == 2 &&
+            double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out double yaw) &&
+            double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out double pitch))
+        {
+            SldSel3DYaw.Value = yaw;
+            SldSel3DPitch.Value = pitch;
+        }
+    }
+
+    private void InsertSolid3D_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || !Enum.TryParse<Solid3DKind>(b.Tag?.ToString(), out var kind))
+            return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        var solid = GeometryAndPhysicsDiagramBuilder.CreateSolid3D(kind, wx, wy, 1.0, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness));
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, solid, $"Chèn hình 3D ({kind})"));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chèn khối 3D {kind} (dùng ⬚ Chọn để xoay 3D)";
+    }
+
+    private bool CanApplyInspectorChanges() =>
+        !_isInitializing && !_isUpdatingInspector && _canvasController != null && _canvasController.Selection.HasSelection;
+
+    private void SelShapeProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        foreach (var sh in ActivePage.Elements.OfType<ShapeElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            sh.StrokeThickness = Math.Round(SldSelShapeThickness.Value, 1);
+            sh.IsDashed = ChkSelShapeDashed.IsChecked == true;
+            if (sh.ShapeKind == ShapeKind.CoordinateAxis)
+                sh.ShowGridNumbers = ChkSelAxisNumbers.IsChecked == true;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelTextContent_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        foreach (var te in ActivePage.Elements.OfType<TextElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+            te.Text = TxtSelTextContent.Text;
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelTextProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        string font = CmbSelTextFont.SelectedItem?.ToString() ?? "Segoe UI";
+        double size = double.TryParse(TxtSelTextSize.Text, System.Globalization.CultureInfo.InvariantCulture, out double fs) ? Math.Clamp(fs, 8, 120) : 24;
+        string align = (CmbSelTextAlign.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Left";
+        bool bold = ChkSelTextBold.IsChecked == true;
+        bool italic = ChkSelTextItalic.IsChecked == true;
+        bool underline = ChkSelTextUnderline.IsChecked == true;
+
+        foreach (var te in ActivePage.Elements.OfType<TextElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            te.FontFamily = font;
+            te.FontSize = size;
+            te.Alignment = align;
+            te.IsBold = bold;
+            te.IsItalic = italic;
+            te.IsUnderline = underline;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelStrokeProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        string? penTag = (CmbSelStrokePenType.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        Enum.TryParse<PenType>(penTag, out var penType);
+
+        foreach (var st in ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)))
+        {
+            st.PenType = penType;
+            st.Thickness = Math.Round(SldSelStrokeThickness.Value, 1);
+            st.Opacity = Math.Round(SldSelStrokeOpacity.Value, 2);
+        }
+        InkSurface.RefreshBakedStrokes();
+        MarkDirty();
+    }
+
+    private void SelMathLatex_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        foreach (var me in ActivePage.Elements.OfType<MathElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+            me.Latex = TxtSelLatex.Text;
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelMediaOpacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        foreach (var ie in ActivePage.Elements.OfType<ImageElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+            ie.Opacity = Math.Round(e.NewValue, 2);
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnApplySelectedSize_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_canvasController.Selection.HasSelection)
+        {
+            MessageBox.Show("Hãy chọn ít nhất 1 hình học hoặc đối tượng trên bảng trước khi chỉnh kích thước.", "Chỉnh kích thước", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!double.TryParse(TxtSelWidth.Text, System.Globalization.CultureInfo.InvariantCulture, out double newW) ||
+            !double.TryParse(TxtSelHeight.Text, System.Globalization.CultureInfo.InvariantCulture, out double newH))
+            return;
+
+        newW = Math.Clamp(newW, 12, 3000);
+        newH = Math.Clamp(newH, 12, 3000);
+
+        var b = _canvasController.Selection.GetSelectionBounds(ActivePage);
+        if (b.IsEmpty || b.Width < 1 || b.Height < 1) return;
+
+        if (double.TryParse(TxtSelPosX?.Text, System.Globalization.CultureInfo.InvariantCulture, out double targetX) &&
+            double.TryParse(TxtSelPosY?.Text, System.Globalization.CultureInfo.InvariantCulture, out double targetY))
+        {
+            double dx = targetX - b.X;
+            double dy = targetY - b.Y;
+            if (Math.Abs(dx) > 0.1 || Math.Abs(dy) > 0.1)
+                _canvasController.Selection.TranslateSelection(ActivePage, dx, dy);
+            b = _canvasController.Selection.GetSelectionBounds(ActivePage);
+        }
+
+        _canvasController.Selection.ScaleSelection(ActivePage, b.X, b.Y, newW / b.Width, newH / b.Height);
+        InkSurface.RedrawAll();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã cập nhật kích thước: {newW:0} × {newH:0} px";
+    }
+
+    private void BtnInsertSizedShape_Click(object sender, RoutedEventArgs e)
+    {
+        double w = double.TryParse(TxtShapeW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 16, 2000) : 220;
+        double h = double.TryParse(TxtShapeH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 16, 2000) : 160;
+        GetViewportCenterWorld(out double wx, out double wy);
+
+        var shape = ShapeRenderer.CreateFromDrag(
+            _canvasController.ActiveShapeKind,
+            new Point(wx, wy),
+            new Point(wx + w, wy + h),
+            InkSurface.CurrentColorHex,
+            _canvasController.ActiveFillColorHex,
+            InkSurface.CurrentThickness,
+            false);
+
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, shape, "Chèn hình học theo kích thước"));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        UpdateSelectionSizeReadout();
+        MarkDirty();
+    }
+
+    private void SldInstrumentSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || _canvasController == null) return;
+        double val = e.NewValue;
+        switch (_canvasController.Instrument.Kind)
+        {
+            case InstrumentKind.Ruler:
+                _canvasController.Instrument.RulerLength = Math.Clamp(val * 1.5, 160, 900);
+                break;
+            case InstrumentKind.Compass:
+                _canvasController.Instrument.CompassRadius = Math.Clamp(val * 0.5, 25, 420);
+                break;
+            case InstrumentKind.Protractor:
+                _canvasController.Instrument.ProtractorRadius = Math.Clamp(val * 0.65, 80, 320);
+                break;
+            case InstrumentKind.SetSquare3060:
+            case InstrumentKind.SetSquare45:
+                _canvasController.Instrument.SetSquareSize = Math.Clamp(val, 100, 520);
+                break;
+        }
+        InkSurface.RefreshOverlay();
+    }
+
+    private void PresetGraph_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b && b.Tag != null)
+            TxtGraphExpr.Text = b.Tag.ToString()!;
+    }
+
+    private void BtnPlotGraph_Click(object sender, RoutedEventArgs e)
+    {
+        string expr = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr)) return;
+
+        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
+        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
+
+        GetViewportCenterWorld(out double wx, out double wy);
+        var items = FunctionGraphBuilder.BuildGraphElements(expr, wx, wy, w, h, 7.0, InkSurface.CurrentColorHex, Math.Max(2.5, InkSurface.CurrentThickness));
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr}")).ToList();
+        if (cmds.Count > 0)
+        {
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {expr}", cmds));
+            InkSurface.RefreshElements();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã vẽ đồ thị {expr}";
+        }
+    }
+
+    private void SldPhysicsScale_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TxtPhysicsScale == null) return;
+        TxtPhysicsScale.Text = $"{e.NewValue:0.0}x";
+    }
+
+    private void PhysicsSymbol_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || !Enum.TryParse<PhysicsSymbolKind>(b.Tag?.ToString(), out var kind))
+            return;
+
+        GetViewportCenterWorld(out double wx, out double wy);
+        double scale = SldPhysicsScale?.Value ?? 1.0;
+        var items = PhysicsDiagramBuilder.BuildPhysicsSymbol(kind, wx, wy, scale, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness));
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn hình Vật lý ({kind})")).ToList();
+        if (cmds.Count > 0)
+        {
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn hình Vật lý {kind}", cmds));
+            InkSurface.RefreshElements();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã chèn sơ đồ Vật lý ({kind})";
+        }
+    }
+
+    private void BtnAddCustomColor_Click(object sender, RoutedEventArgs e)
+    {
+        var hex = Microsoft.VisualBasic.Interaction.InputBox(
+            "Nhập mã màu Hex (ví dụ #FF0EA5E9 hoặc #FFE11D48):",
+            "Thêm màu tùy chỉnh",
+            InkSurface.CurrentColorHex);
+        if (string.IsNullOrWhiteSpace(hex)) return;
+        if (!hex.StartsWith('#')) hex = "#" + hex;
+        if (hex.Length == 7) hex = "#FF" + hex.Substring(1);
+        _settingsService.Current.CustomColorPalette.Add(hex.ToUpperInvariant());
+        _settingsService.Save();
+        BuildColorSwatches();
+        InkSurface.CurrentColorHex = hex;
+    }
+
+    private void SldThickness_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || TxtThickness == null) return;
+        InkSurface.CurrentThickness = Math.Round(e.NewValue, 1);
+        TxtThickness.Text = $"{InkSurface.CurrentThickness:0.0} px";
+    }
+
+    private void SldOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || TxtOpacity == null) return;
+        InkSurface.CurrentOpacity = e.NewValue / 100.0;
+        TxtOpacity.Text = $"{Math.Round(e.NewValue)}%";
+    }
+
+    private void SldEraserSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        InkSurface.EraserRadius = e.NewValue;
+        _settingsService.Current.EraserRadius = e.NewValue;
+    }
+
+    private void InkOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        InkSurface.UsePressure = ChkPressure.IsChecked == true;
+        InkSurface.UseTilt = ChkTilt.IsChecked == true;
+        InkSurface.PalmRejectionEnabled = ChkPalmRejection.IsChecked == true;
+        _settingsService.Current.PalmRejectionEnabled = InkSurface.PalmRejectionEnabled;
+        _settingsService.Save();
+    }
+
+    private void BtnSavePenPreset_Click(object sender, RoutedEventArgs e)
+    {
+        var preset = new PenPreset
+        {
+            Name = $"Bút {InkSurface.CurrentPenType} ({InkSurface.CurrentThickness:0}px)",
+            PenType = InkSurface.CurrentPenType,
+            ColorHex = InkSurface.CurrentColorHex,
+            Thickness = InkSurface.CurrentThickness,
+            Opacity = InkSurface.CurrentOpacity,
+            UsePressure = InkSurface.UsePressure,
+            UseTilt = InkSurface.UseTilt
+        };
+        _settingsService.Current.FavoritePens.Add(preset);
+        _settingsService.Save();
+        BuildPenPresets();
+    }
+
+    private void BtnUndo_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetUndoManager(ActivePage).Undo())
+        {
+            InkSurface.RedrawAll();
+            UpdateUndoRedoButtons();
+        }
+    }
+
+    private void BtnRedo_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetUndoManager(ActivePage).Redo())
+        {
+            InkSurface.RedrawAll();
+            UpdateUndoRedoButtons();
+        }
+    }
+
+    private void CmbBackground_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (CmbBackground.SelectedItem is ComboBoxItem item &&
+            Enum.TryParse<BoardBackgroundStyle>(item.Tag?.ToString(), out var style))
+        {
+            if (style == BoardBackgroundStyle.Custom)
+            {
+                var choice = MessageBox.Show(
+                    "Chọn YES để chọn ảnh nền từ máy tính.\nChọn NO để nhập mã màu nền Hex tùy chỉnh.",
+                    "Nền bảng tùy chỉnh", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                if (choice == MessageBoxResult.Cancel) return;
+                if (choice == MessageBoxResult.Yes)
+                {
+                    var dlg = new OpenFileDialog { Filter = "Ảnh nền (*.png;*.jpg;*.bmp)|*.png;*.jpg;*.bmp" };
+                    if (dlg.ShowDialog() == true)
+                    {
+                        ActivePage.CustomBackgroundImagePath = dlg.FileName;
+                    }
+                    else return;
+                }
+                else
+                {
+                    var hex = Microsoft.VisualBasic.Interaction.InputBox("Nhập mã màu Hex cho nền bảng:", "Màu nền tùy chỉnh", "#FFF0FDF4");
+                    if (string.IsNullOrWhiteSpace(hex)) return;
+                    ActivePage.CustomBackgroundImagePath = null;
+                    ActivePage.CustomBackgroundColorHex = hex.StartsWith('#') ? hex : "#" + hex;
+                }
+            }
+            ActivePage.BackgroundStyle = style;
+            InkSurface.RedrawAll();
+            MarkDirty();
+        }
+    }
+
+    private void CmbTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        if (CmbTheme.SelectedItem is ComboBoxItem item &&
+            Enum.TryParse<AppTheme>(item.Tag?.ToString(), out var theme))
+        {
+            ThemeManager.ApplyTheme(theme);
+            _settingsService.Current.Theme = theme;
+            _settingsService.Save();
+        }
+    }
+
+    private void BtnTogglePanels_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        bool show = TopFloatingChrome.Visibility != Visibility.Visible;
+        TopFloatingChrome.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        BottomStatusBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        BtnRestoreChrome.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BtnFullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void ToggleFullscreen()
+    {
+        if (!_isFullscreen)
+        {
+            _prevWindowState = WindowState;
+            _prevWindowStyle = WindowStyle;
+            WindowStyle = WindowStyle.None;
+            WindowState = WindowState.Maximized;
+            _isFullscreen = true;
+        }
+        else
+        {
+            WindowStyle = _prevWindowStyle;
+            WindowState = _prevWindowState;
+            _isFullscreen = false;
+        }
+    }
+
+    private void BtnNewDoc_Click(object sender, RoutedEventArgs e)
+    {
+        _openBoards.Add(new BoardDocument { Title = $"Bảng mới {_openBoards.Count + 1}" });
+        _activeBoardIndex = _openBoards.Count - 1;
+        RebuildBoardTabs();
+        BindCurrentPageToSurface();
+    }
+
+    private void BtnNewBoardTab_Click(object sender, RoutedEventArgs e) => BtnNewDoc_Click(sender, e);
+
+    private void BtnOpenDoc_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Dự án BHT Whiteboard (*.bhtwb)|*.bhtwb|Tất cả tệp (*.*)|*.*",
+            Title = "Mở dự án bảng viết BHT"
+        };
+        if (dlg.ShowDialog() != true) return;
+        OpenProjectFile(dlg.FileName);
+    }
+
+    private void BtnOpenSample_Click(object sender, RoutedEventArgs e)
+    {
+        string baseDir = AppContext.BaseDirectory;
+        string sampleDir = Path.Combine(baseDir, "samples");
+        if (!Directory.Exists(sampleDir))
+        {
+            // Fallback to workspace samples directory when running in dev mode
+            var devDir = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "samples"));
+            sampleDir = Directory.Exists(devDir) ? devDir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BHTDigitalWhiteboard", "samples");
+        }
+        if (!Directory.Exists(sampleDir) || Directory.GetFiles(sampleDir, "*.bhtwb").Length == 0)
+        {
+            SampleLessonsGenerator.GenerateAllSamples(sampleDir);
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            InitialDirectory = sampleDir,
+            Filter = "Bài giảng mẫu BHT (*.bhtwb)|*.bhtwb|Phiếu PDF mẫu (*.pdf)|*.pdf",
+            Title = "Chọn bài giảng mẫu để trải nghiệm"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        if (Path.GetExtension(dlg.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            ImportFileAtWorldPoint(dlg.FileName, 60, 60);
+        else
+            OpenProjectFile(dlg.FileName);
+    }
+
+    public void OpenProjectFile(string filePath)
+    {
+        try
+        {
+            var doc = ProjectSerializer.Load(filePath);
+            doc.Title = Path.GetFileNameWithoutExtension(filePath);
+            _openBoards.Add(doc);
+            _boardFilePaths[doc.Id] = filePath;
+            _activeBoardIndex = _openBoards.Count - 1;
+            _settingsService.AddRecentFile(filePath);
+            RebuildBoardTabs();
+            BindCurrentPageToSurface();
+            TxtSaveStatus.Text = $"● Đã mở: {Path.GetFileName(filePath)}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể mở dự án: {ex.Message}", "Lỗi mở tệp", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BtnSaveDoc_Click(object sender, RoutedEventArgs e)
+    {
+        if (_boardFilePaths.TryGetValue(ActiveBoard.Id, out var path) && !string.IsNullOrEmpty(path))
+        {
+            SaveProjectTo(path);
+        }
+        else
+        {
+            BtnSaveAsDoc_Click(sender, e);
+        }
+    }
+
+    private void BtnSaveAsDoc_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Dự án BHT Whiteboard (*.bhtwb)|*.bhtwb",
+            FileName = $"{ActiveBoard.Title}.bhtwb",
+            Title = "Lưu dự án bảng viết BHT"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            SaveProjectTo(dlg.FileName);
+        }
+    }
+
+    private void SaveProjectTo(string path)
+    {
+        try
+        {
+            ActiveBoard.Title = Path.GetFileNameWithoutExtension(path);
+            ProjectSerializer.Save(ActiveBoard, path);
+            _boardFilePaths[ActiveBoard.Id] = path;
+            _hasUnsavedChanges = false;
+            _autoSaveService.ClearRecoveryFiles();
+            _settingsService.AddRecentFile(path);
+            RebuildBoardTabs();
+            TxtSaveStatus.Text = $"● Đã lưu lúc {DateTime.Now:HH:mm:ss}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi khi lưu dự án: {ex.Message}", "Lỗi lưu tệp", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void CmbPages_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing || CmbPages.SelectedIndex < 0) return;
+        ActiveBoard.ActivePageIndex = CmbPages.SelectedIndex;
+        BindCurrentPageToSurface();
+    }
+
+    private void BtnAddPage_Click(object sender, RoutedEventArgs e)
+    {
+        PageManager.AddPage(ActiveBoard);
+        BindCurrentPageToSurface();
+        MarkDirty();
+    }
+
+    private void BtnDuplicatePage_Click(object sender, RoutedEventArgs e)
+    {
+        PageManager.DuplicateActivePage(ActiveBoard);
+        BindCurrentPageToSurface();
+        MarkDirty();
+    }
+
+    private void BtnMovePageLeft_Click(object sender, RoutedEventArgs e)
+    {
+        if (PageManager.MovePage(ActiveBoard, ActiveBoard.ActivePageIndex, ActiveBoard.ActivePageIndex - 1))
+        {
+            BindCurrentPageToSurface();
+            MarkDirty();
+        }
+    }
+
+    private void BtnMovePageRight_Click(object sender, RoutedEventArgs e)
+    {
+        if (PageManager.MovePage(ActiveBoard, ActiveBoard.ActivePageIndex, ActiveBoard.ActivePageIndex + 1))
+        {
+            BindCurrentPageToSurface();
+            MarkDirty();
+        }
+    }
+
+    private void BtnDeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        if (PageManager.DeletePage(ActiveBoard, ActiveBoard.ActivePageIndex))
+        {
+            BindCurrentPageToSurface();
+            MarkDirty();
+        }
+    }
+
+    private void BtnPrevPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActiveBoard.ActivePageIndex > 0)
+        {
+            ActiveBoard.ActivePageIndex--;
+            BindCurrentPageToSurface();
+        }
+    }
+
+    private void BtnNextPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActiveBoard.ActivePageIndex < ActiveBoard.Pages.Count - 1)
+        {
+            ActiveBoard.ActivePageIndex++;
+            BindCurrentPageToSurface();
+        }
+    }
+
+    private void BtnZoomIn_Click(object sender, RoutedEventArgs e) => InkSurface.ZoomBy(1.15);
+    private void BtnZoomOut_Click(object sender, RoutedEventArgs e) => InkSurface.ZoomBy(1.0 / 1.15);
+    private void BtnZoomReset_Click(object sender, RoutedEventArgs e) => InkSurface.ResetView();
+    private void BtnFitContent_Click(object sender, RoutedEventArgs e) => InkSurface.FitContentToView();
+
+    #endregion
+
+    #region Phase 3: Insert Media, PDF, Word, Math, Drag-Drop & Export
+
+    private void GetViewportCenterWorld(out double wx, out double wy)
+    {
+        InkSurface.Transform.ScreenToWorld(
+            Math.Max(120, InkSurface.ActualWidth * 0.25),
+            Math.Max(100, InkSurface.ActualHeight * 0.2),
+            out wx, out wy);
+    }
+
+    private void BtnInsertImage_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Hình ảnh (*.png;*.jpg;*.jpeg;*.svg;*.bmp)|*.png;*.jpg;*.jpeg;*.svg;*.bmp",
+            Title = "Chèn hình ảnh lên bảng"
+        };
+        if (dlg.ShowDialog() != true) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        ImportFileAtWorldPoint(dlg.FileName, wx, wy);
+    }
+
+    private void BtnInsertPdf_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Tài liệu PDF (*.pdf)|*.pdf",
+            Title = "Nhập file PDF nhiều trang để viết bài tập trực tiếp"
+        };
+        if (dlg.ShowDialog() != true) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        ImportFileAtWorldPoint(dlg.FileName, wx, wy);
+    }
+
+    private void BtnInsertWord_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Tài liệu Word (*.docx)|*.docx",
+            Title = "Nhập tài liệu Word (.docx)"
+        };
+        if (dlg.ShowDialog() != true) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        ImportFileAtWorldPoint(dlg.FileName, wx, wy);
+    }
+
+    private void BtnInsertVideo_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Video (*.mp4;*.wmv;*.avi;*.mov)|*.mp4;*.wmv;*.avi;*.mov",
+            Title = "Chèn Video bài giảng"
+        };
+        if (dlg.ShowDialog() != true) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        ImportFileAtWorldPoint(dlg.FileName, wx, wy);
+    }
+
+    private void BtnInsertTextMath_Click(object sender, RoutedEventArgs e)
+    {
+        GetViewportCenterWorld(out double wx, out double wy);
+        OpenTextOrMathDialog(false, wx, wy);
+    }
+
+    private void OpenTextOrMathDialog(bool startWithMath, double wx, double wy)
+    {
+        var dlg = new TextAndMathDialog(startWithMath) { Owner = this };
+        if (dlg.ShowDialog() != true) return;
+
+        BoardElement element = dlg.IsMathMode
+            ? MediaImportService.CreateMathElement(dlg.ResultLatex, wx, wy, InkSurface.CurrentColorHex, 32)
+            : MediaImportService.CreateTextElement(
+                dlg.ResultText, wx, wy, InkSurface.CurrentColorHex,
+                dlg.SelectedFontSize, dlg.SelectedFontFamily,
+                dlg.IsBoldSelected, dlg.IsItalicSelected, dlg.IsUnderlineSelected,
+                dlg.SelectedAlignment);
+
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, element, "Chèn văn bản/công thức"));
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void MainWindow_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+        if (files == null || files.Length == 0) return;
+
+        var pos = e.GetPosition(InkSurface);
+        InkSurface.Transform.ScreenToWorld(pos.X, pos.Y, out double wx, out double wy);
+
+        foreach (var file in files)
+        {
+            ImportFileAtWorldPoint(file, wx, wy);
+            wx += 30;
+            wy += 30;
+        }
+    }
+
+    private void ImportFileAtWorldPoint(string filePath, double wx, double wy)
+    {
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        try
+        {
+            if (ext == ".bhtwb")
+            {
+                OpenProjectFile(filePath);
+                return;
+            }
+
+            if (ext == ".pdf")
+            {
+                int pageCount = PdfImportService.GetPageCount(filePath);
+                var ask = MessageBox.Show(
+                    $"Tệp PDF có {pageCount} trang.\n\nChọn YES để tách mỗi trang PDF thành một trang bảng riêng (khuyên dùng khi giải bài tập).\nChọn NO để chèn toàn bộ vào trang hiện tại.",
+                    "Nhập tài liệu PDF",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question);
+
+                if (ask == MessageBoxResult.Cancel) return;
+                if (ask == MessageBoxResult.Yes)
+                {
+                    var pdfPages = PdfImportService.ImportPdfAsBoardPages(filePath);
+                    foreach (var p in pdfPages) ActiveBoard.Pages.Add(p);
+                    ActiveBoard.ActivePageIndex = ActiveBoard.Pages.Count - pdfPages.Count;
+                    BindCurrentPageToSurface();
+                    MarkDirty();
+                }
+                else
+                {
+                    var items = PdfImportService.ImportPdfOntoPage(ActivePage, filePath, wx, wy);
+                    InkSurface.RefreshElements();
+                    MarkDirty();
+                }
+                return;
+            }
+
+            if (ext == ".docx")
+            {
+                var elements = WordImportService.ImportDocxToTextElements(filePath, wx, wy);
+                var cmds = elements.Select(el => new AddElementCommand(ActivePage, el, "Nhập Word")).ToList();
+                if (cmds.Count > 0)
+                    GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand("Nhập tài liệu Word", cmds));
+                InkSurface.RefreshElements();
+                MarkDirty();
+                return;
+            }
+
+            if (ext is ".png" or ".jpg" or ".jpeg" or ".svg" or ".bmp")
+            {
+                var img = MediaImportService.CreateImageElementFromFile(filePath, wx, wy);
+                GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, img, "Chèn hình ảnh"));
+                InkSurface.RefreshElements();
+                MarkDirty();
+                return;
+            }
+
+            if (ext is ".mp4" or ".wmv" or ".avi" or ".mov")
+            {
+                var vid = MediaImportService.CreateVideoElement(filePath, wx, wy);
+                GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, vid, "Chèn video"));
+                InkSurface.RefreshElements();
+                MarkDirty();
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Không thể nhập tệp '{Path.GetFileName(filePath)}': {ex.Message}",
+                "Lỗi nhập tài liệu", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void InkSurface_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        var pos = e.GetPosition(InkSurface);
+        InkSurface.Transform.ScreenToWorld(pos.X, pos.Y, out double wx, out double wy);
+
+        for (int i = ActivePage.Elements.Count - 1; i >= 0; i--)
+        {
+            var el = ActivePage.Elements[i];
+            if (!el.Bounds.Contains(wx, wy)) continue;
+
+            if (el is VideoElement vid && File.Exists(vid.SourcePath))
+            {
+                new VideoPlayerWindow(vid.SourcePath, vid.Title) { Owner = this }.Show();
+                return;
+            }
+            if (el is MaskCurtainElement mask)
+            {
+                mask.IsRevealed = !mask.IsRevealed;
+                InkSurface.RefreshElements();
+                return;
+            }
+        }
+    }
+
+    private void BtnExportPdf_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Tài liệu PDF (*.pdf)|*.pdf",
+            FileName = $"{ActiveBoard.Title}.pdf",
+            Title = "Xuất tài liệu ra PDF"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            bool activeOnly = ActiveBoard.Pages.Count > 1 && MessageBox.Show(
+                "Bạn muốn xuất TẤT CẢ các trang trong tài liệu?\n(Chọn No để chỉ xuất trang hiện tại)",
+                "Xuất PDF", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.No;
+
+            PdfExportService.ExportDocumentToPdf(ActiveBoard, dlg.FileName, activeOnly);
+            TxtSaveStatus.Text = $"● Đã xuất PDF: {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi xuất PDF: {ex.Message}", "Lỗi xuất dữ liệu", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void BtnExportImage_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Ảnh PNG (*.png)|*.png|Ảnh JPEG (*.jpg)|*.jpg",
+            FileName = $"{ActivePage.Title}.png",
+            Title = "Xuất trang bảng ra ảnh PNG/JPG"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            if (Path.GetExtension(dlg.FileName).Equals(".jpg", StringComparison.OrdinalIgnoreCase))
+                ImageExportService.ExportPageToJpg(ActivePage, dlg.FileName);
+            else
+                ImageExportService.ExportPageToPng(ActivePage, dlg.FileName);
+
+            TxtSaveStatus.Text = $"● Đã xuất ảnh: {Path.GetFileName(dlg.FileName)}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Lỗi xuất ảnh: {ex.Message}", "Lỗi xuất dữ liệu", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    #endregion
+
+    #region Phase 4: AI Handwriting Beautifier
+
+    private BeautifyMode GetSelectedBeautifyMode()
+    {
+        if (CmbBeautifyMode?.SelectedItem is ComboBoxItem item &&
+            Enum.TryParse<BeautifyMode>(item.Tag?.ToString(), out var mode))
+            return mode;
+        return BeautifyMode.HandwritingToText;
+    }
+
+    private double GetBeautifyIntensity() => (SldBeautifyIntensity?.Value ?? 75.0) / 100.0;
+
+    private void CmbBeautifyMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _settingsService.Current.DefaultBeautifyMode = GetSelectedBeautifyMode();
+        _settingsService.Save();
+    }
+
+    private void SldBeautifyIntensity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        _settingsService.Current.DefaultBeautifyIntensity = e.NewValue / 100.0;
+    }
+
+    private void ChkAutoBeautify_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _settingsService.Current.AutoBeautifyEnabled = ChkAutoBeautify.IsChecked == true;
+        _settingsService.Save();
+    }
+
+    private void InkSurface_StrokeCommitted(object? sender, StrokeData stroke)
+    {
+        if (ChkAutoBeautify.IsChecked != true) return;
+        if (stroke.PenType == PenType.Highlighter || stroke.PenType == PenType.LaserPointer) return;
+
+        _pendingAutoBeautifyIds.Add(stroke.Id);
+        _autoBeautifyTimer.Stop();
+        _autoBeautifyTimer.Start();
+    }
+
+    private async void RunAutoBeautifyPending()
+    {
+        _autoBeautifyTimer.Stop();
+        if (_pendingAutoBeautifyIds.Count == 0) return;
+
+        var ids = new HashSet<Guid>(_pendingAutoBeautifyIds);
+        _pendingAutoBeautifyIds.Clear();
+
+        var targets = ActivePage.Strokes.Where(s => ids.Contains(s.Id)).ToList();
+        if (targets.Count == 0) return;
+
+        var mode = GetSelectedBeautifyMode();
+        var result = await _beautifierService.BeautifyAsync(targets, mode, GetBeautifyIntensity());
+        ApplyBeautifyResultToPage(
+            targets,
+            result,
+            null,
+            GetSelectedTypedFont(),
+            GetSelectedTypedFontSize());
+    }
+
+    private void InkSurface_LassoCompleted(object? sender, IReadOnlyList<InkPoint> polygon)
+    {
+        if (InkSurface.CurrentTool != ActiveTool.BeautifyLasso) return;
+        var matched = ActivePage.Strokes
+            .Where(s => s.PenType != PenType.Highlighter && StrokeMath.DoesStrokeIntersectPolygon(s, polygon))
+            .ToList();
+
+        if (matched.Count == 0)
+        {
+            MessageBox.Show("Không tìm thấy nét chữ viết tay nào trong vùng đã khoanh.", "AI Làm đẹp chữ", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        OpenBeautifyPreviewForStrokes(matched);
+    }
+
+    private void BtnBeautifyLasso_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        InkSurface.CurrentTool = ActiveTool.BeautifyLasso;
+        SelectLeftToolToggle(ToolBeautify);
+    }
+
+    private async void BtnQuickBeautifulHandwriting_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var targets = GetBeautifyTargetStrokes();
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Hãy viết chữ lên bảng trước khi làm đẹp.", "Chữ viết tay rất đẹp", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var result = await _beautifierService.BeautifyAsync(targets, BeautifyMode.TeacherBoard, Math.Max(0.85, GetBeautifyIntensity()));
+        ApplyBeautifyResultToPage(targets, result, null);
+    }
+
+    private void BtnQuickTypedStyle_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var targets = GetBeautifyTargetStrokes();
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Hãy viết chữ lên bảng trước khi chuyển sang kiểu đẹp như đánh máy.", "Đẹp như đánh máy", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        OpenBeautifyPreviewForStrokes(targets, BeautifyMode.NeatAligned);
+    }
+
+    private List<StrokeData> GetBeautifyTargetStrokes() =>
+        _canvasController.Selection.SelectedStrokeIds.Count > 0
+            ? ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)).ToList()
+            : ActivePage.Strokes.Where(s => s.PenType != PenType.Highlighter).ToList();
+
+    private void BtnBeautifyPreview_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        var targets = GetBeautifyTargetStrokes();
+
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Hãy viết chữ lên bảng hoặc chọn vùng chữ viết trước khi sử dụng AI làm đẹp.",
+                "AI Handwriting Beautifier", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        OpenBeautifyPreviewForStrokes(targets);
+    }
+
+    private void OpenBeautifyPreviewForStrokes(List<StrokeData> targets, BeautifyMode? overrideMode = null)
+    {
+        var preview = new BeautifierPreviewWindow(
+            targets,
+            overrideMode ?? GetSelectedBeautifyMode(),
+            GetBeautifyIntensity(),
+            GetSelectedTypedFont(),
+            GetSelectedTypedFontSize())
+        {
+            Owner = this
+        };
+        if (preview.ShowDialog() != true) return;
+
+        if (preview.RevertRequested)
+        {
+            var reverted = HandwritingBeautifierService.RevertToOriginal(targets);
+            GetUndoManager(ActivePage).ExecuteCommand(new ReplaceStrokesCommand(ActivePage, targets, reverted, "Hoàn nguyên chữ viết gốc"));
+            InkSurface.RefreshBakedStrokes();
+            MarkDirty();
+            return;
+        }
+
+        if (preview.CurrentResult != null)
+        {
+            ApplyBeautifyResultToPage(
+                targets,
+                preview.CurrentResult,
+                preview.EditedRecognizedText,
+                preview.SelectedOutputFontFamily,
+                preview.SelectedOutputFontSize,
+                preview.SelectedLineSpacing,
+                preview.SelectedBold,
+                preview.SelectedItalic,
+                preview.SelectedAlignment);
+        }
+    }
+
+    private void ApplyBeautifyResultToPage(
+        List<StrokeData> targets,
+        BeautifyResult result,
+        string? editedText,
+        string outputFontFamily = "Segoe UI",
+        double outputFontSize = 26,
+        double lineSpacing = 1.45,
+        bool isBold = false,
+        bool isItalic = false,
+        string alignment = "Left")
+    {
+        if (result.Mode == BeautifyMode.HandwritingToText)
+        {
+            string text = !string.IsNullOrWhiteSpace(editedText) ? editedText : (result.RecognizedText ?? string.Empty);
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            WorldRect union = WorldRect.Empty;
+            foreach (var s in targets) union = WorldRect.Union(union, s.Bounds);
+
+            double anchorX = result.AnchorLeftX > 0 ? result.AnchorLeftX : union.X;
+            double anchorY = result.AnchorTopY > 0 ? result.AnchorTopY : union.Y;
+
+            var alignedRows = HandwritingBeautifierService.BuildAlignedTypedRowElements(
+                text,
+                anchorX,
+                anchorY,
+                targets[0].ColorHex,
+                outputFontFamily,
+                outputFontSize,
+                lineSpacing,
+                isBold,
+                isItalic,
+                alignment);
+
+            var cmds = new List<IUndoableCommand>
+            {
+                new ReplaceStrokesCommand(ActivePage, targets, Array.Empty<StrokeData>(), "Xóa nét tay chuyển thành chữ đánh máy")
+            };
+            foreach (var rowEl in alignedRows)
+                cmds.Add(new AddElementCommand(ActivePage, rowEl, "Chữ đánh máy ngay ngắn thẳng hàng"));
+
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand("AI Chuyển chữ viết thành đánh máy thẳng hàng", cmds));
+            InkSurface.RedrawAll();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã chuyển {alignedRows.Count} hàng chữ sang font '{outputFontFamily}'";
+        }
+        else
+        {
+            GetUndoManager(ActivePage).ExecuteCommand(new ReplaceStrokesCommand(
+                ActivePage, targets, result.BeautifiedStrokes, $"AI Làm đẹp chữ ({result.Mode})"));
+            InkSurface.RefreshBakedStrokes();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã làm đẹp {result.BeautifiedStrokes.Count} nét chữ ({result.Mode})";
+        }
+    }
+
+    private void TxtAiPrompt_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V && Clipboard.ContainsImage())
+        {
+            var bmp = Clipboard.GetImage();
+            if (bmp != null)
+            {
+                AttachAiImage(bmp, "Ảnh chụp từ Clipboard");
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void BtnPasteAiInput_Click(object sender, RoutedEventArgs e)
+    {
+        if (Clipboard.ContainsImage())
+        {
+            var bmp = Clipboard.GetImage();
+            if (bmp != null)
+                AttachAiImage(bmp, "Ảnh chụp từ Clipboard");
+        }
+        else if (Clipboard.ContainsText())
+        {
+            TxtAiPrompt.Text = Clipboard.GetText().Trim();
+        }
+        else
+        {
+            MessageBox.Show("Clipboard hiện chưa có chữ hoặc ảnh chụp màn hình.", "Dán đề bài cho AI", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private void BtnPickAiImage_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "Hình ảnh đề bài|*.png;*.jpg;*.jpeg;*.bmp",
+            Title = "Chọn ảnh chụp câu hỏi / bài tập"
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            var bmp = new System.Windows.Media.Imaging.BitmapImage(new Uri(dlg.FileName));
+            AttachAiImage(bmp, System.IO.Path.GetFileName(dlg.FileName));
+        }
+    }
+
+    private void BtnClearAiImage_Click(object sender, RoutedEventArgs e)
+    {
+        _pendingAiImage = null;
+        ImgAiPreview.Source = null;
+        BorderAiImagePreview.Visibility = Visibility.Collapsed;
+    }
+
+    private void AttachAiImage(System.Windows.Media.Imaging.BitmapSource bmp, string label)
+    {
+        _pendingAiImage = bmp;
+        ImgAiPreview.Source = bmp;
+        TxtAiImageInfo.Text = $"{label} ({bmp.PixelWidth}×{bmp.PixelHeight} px)";
+        BorderAiImagePreview.Visibility = Visibility.Visible;
+    }
+
+    private async void BtnAskAiPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        string prompt = TxtAiPrompt.Text.Trim();
+        GetViewportCenterWorld(out double wx, out double wy);
+        AiPromptResponse resp = _pendingAiImage != null
+            ? await _teachingAssistant.AnalyzeImageAndDrawAsync(_pendingAiImage, prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex)
+            : await _teachingAssistant.AskAiAndDrawAsync(prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex);
+
+        TxtAiReply.Text = resp.AnswerText;
+        if (resp.DrawnElements.Count > 0)
+        {
+            var cmds = resp.DrawnElements.Select(el => new AddElementCommand(ActivePage, el, resp.ActionSummary)).ToList();
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(resp.ActionSummary, cmds));
+            // Keep Selection empty after AI draws so no anchor points show unless user chooses Select tool
+            _canvasController.Selection.Clear();
+            InkSurface.RefreshElements();
+            UpdateSelectionSizeReadout();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● AI đã thực hiện: {resp.ActionSummary}";
+        }
+    }
+
+    private void BtnPasteAiReply_Click(object sender, RoutedEventArgs e)
+    {
+        string text = TxtAiReply.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        var te = MediaImportService.CreateTextElement(text, wx, wy, "#FF0F172A", 20, GetSelectedTypedFont());
+        te.BackgroundHex = "#FFF8FAFC";
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, "Dán câu trả lời AI"));
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnBeautifyRevert_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = _canvasController.Selection.SelectedStrokeIds.Count > 0
+            ? ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id) && s.IsBeautified).ToList()
+            : ActivePage.Strokes.Where(s => s.IsBeautified).ToList();
+
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Không có nét chữ đã làm đẹp nào để hoàn nguyên.", "Hoàn nguyên", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var reverted = HandwritingBeautifierService.RevertToOriginal(targets);
+        GetUndoManager(ActivePage).ExecuteCommand(new ReplaceStrokesCommand(ActivePage, targets, reverted, "Hoàn nguyên chữ viết gốc"));
+        InkSurface.RefreshBakedStrokes();
+        MarkDirty();
+    }
+
+    #endregion
+
+    #region Phase 5: Teaching AI & Classroom Tools
+
+    private List<StrokeData> GetTargetStrokesOrRecent(int fallbackRecentCount = 3)
+    {
+        if (_canvasController.Selection.SelectedStrokeIds.Count > 0)
+            return ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)).ToList();
+
+        if (ActivePage.Strokes.Count == 0) return new List<StrokeData>();
+        int take = Math.Min(fallbackRecentCount, ActivePage.Strokes.Count);
+        return ActivePage.Strokes.Skip(ActivePage.Strokes.Count - take).ToList();
+    }
+
+    private void BtnRecognizeShape_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = GetTargetStrokesOrRecent(1);
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Hãy vẽ tay một hình học (tròn, tam giác, vuông, đường thẳng...) rồi thử lại.", "Nhận diện hình vẽ", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var res = HandDrawnShapeRecognizer.RecognizeFromStrokes(targets);
+        if (res == null)
+        {
+            MessageBox.Show("Chưa nhận diện được hình học chuẩn từ nét vẽ này.", "Nhận diện hình vẽ", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var cmds = new IUndoableCommand[]
+        {
+            new ReplaceStrokesCommand(ActivePage, targets, Array.Empty<StrokeData>(), "Xóa nét phác thảo"),
+            new AddElementCommand(ActivePage, res.Shape, $"Chuẩn hóa {res.Label}")
+        };
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chuẩn hóa {res.Label}", cmds));
+        InkSurface.RedrawAll();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● AI nhận diện: {res.Label} ({res.Confidence:P0})";
+    }
+
+    private async void BtnRecognizeMath_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = _canvasController.Selection.SelectedStrokeIds.Count > 0
+            ? ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)).ToList()
+            : ActivePage.Strokes.ToList();
+
+        if (targets.Count == 0)
+        {
+            MessageBox.Show("Hãy viết công thức toán lên bảng hoặc chọn nét công thức trước.", "Nhận diện công thức", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var res = await _mathRecognizer.RecognizeToLatexAsync(targets);
+        WorldRect union = WorldRect.Empty;
+        foreach (var s in targets) union = WorldRect.Union(union, s.Bounds);
+
+        var mathEl = MediaImportService.CreateMathElement(res.Latex, union.X, union.Y, targets[0].ColorHex, 34);
+        var cmds = new IUndoableCommand[]
+        {
+            new ReplaceStrokesCommand(ActivePage, targets, Array.Empty<StrokeData>(), "Chuyển nét thành LaTeX"),
+            new AddElementCommand(ActivePage, mathEl, "Chuyển công thức viết tay thành LaTeX")
+        };
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand("Nhận diện công thức LaTeX", cmds));
+        InkSurface.RedrawAll();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chuyển sang LaTeX: {res.Latex}";
+    }
+
+    private void BtnRecognizeDiagram_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = _canvasController.Selection.SelectedStrokeIds.Count > 0
+            ? ActivePage.Strokes.Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id)).ToList()
+            : ActivePage.Strokes.ToList();
+
+        var res = ScienceDiagramRecognizer.RecognizeScienceSketch(targets);
+        if (res.GeneratedElements.Count == 0)
+        {
+            MessageBox.Show(res.Description, "Nhận diện sơ đồ khoa học", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var cmds = new List<IUndoableCommand>
+        {
+            new ReplaceStrokesCommand(ActivePage, targets, Array.Empty<StrokeData>(), "Chuẩn hóa sơ đồ khoa học")
+        };
+        foreach (var el in res.GeneratedElements)
+            cmds.Add(new AddElementCommand(ActivePage, el, res.DiagramType));
+
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(res.DiagramType, cmds));
+        InkSurface.RedrawAll();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● {res.DiagramType}";
+    }
+
+    private void BtnAutoAlign_Click(object sender, RoutedEventArgs e)
+    {
+        int count = BoardAutoAligner.AutoAlignElements(ActivePage, _canvasController.Selection.SelectedElementIds);
+        if (count == 0)
+        {
+            MessageBox.Show("Cần ít nhất 2 đối tượng trên bảng để căn chỉnh tự động.", "Căn chỉnh bảng", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        InkSurface.RedrawAll();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã tự động căn chỉnh {count} đối tượng";
+    }
+
+    private async void BtnSummarizeBoard_Click(object sender, RoutedEventArgs e)
+    {
+        string summary = await _teachingAssistant.SummarizeBoardAsync(ActiveBoard);
+        ShowAiResultWindow("Tóm tắt nội dung bài giảng", summary);
+    }
+
+    private async void BtnGenerateQuestions_Click(object sender, RoutedEventArgs e)
+    {
+        string questions = await _teachingAssistant.GenerateLessonQuestionsAsync(ActiveBoard);
+        ShowAiResultWindow("Câu hỏi ôn tập từ nội dung bảng", questions);
+    }
+
+    private async void BtnExplainFormula_Click(object sender, RoutedEventArgs e)
+    {
+        string content = await _teachingAssistant.ExtractBoardTextContentAsync(ActivePage);
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            content = Microsoft.VisualBasic.Interaction.InputBox(
+                "Nhập công thức hoặc hiện tượng khoa học cần AI giải thích (VD: Định lý Pytago, Định luật Ôm, H2SO4...):",
+                "Giải thích Công thức & Khoa học", "Định luật Ôm I = U/R");
+        }
+        string explanation = _teachingAssistant.ExplainFormulaOrConcept(content);
+        ShowAiResultWindow("Giải thích Công thức & Hiện tượng Khoa học", explanation);
+    }
+
+    private void ShowAiResultWindow(string title, string content)
+    {
+        var win = new AiAssistantWindow(title, content) { Owner = this };
+        if (win.ShowDialog() == true && win.InsertRequested)
+        {
+            GetViewportCenterWorld(out double wx, out double wy);
+            var te = MediaImportService.CreateTextElement(win.ResultText, wx, wy, "#FF0F172A", 18);
+            te.BackgroundHex = "#FFF8FAFC";
+            GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, title));
+            InkSurface.RefreshElements();
+            MarkDirty();
+        }
+    }
+
+    private void BtnTimer_Click(object sender, RoutedEventArgs e)
+    {
+        new ClassroomTimerWindow { Owner = this }.Show();
+    }
+
+    private void BtnStudentPicker_Click(object sender, RoutedEventArgs e)
+    {
+        new StudentPickerWindow(_settingsService) { Owner = this }.Show();
+    }
+
+    private void BtnInsertMask_Click(object sender, RoutedEventArgs e)
+    {
+        GetViewportCenterWorld(out double wx, out double wy);
+        var mask = new MaskCurtainElement
+        {
+            X = wx,
+            Y = wy,
+            Width = 360,
+            Height = 140,
+            Label = "Nhấp đúp để mở nội dung ẩn"
+        };
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, mask, "Thêm rèm che câu hỏi"));
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        string pics = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "BHTDigitalWhiteboard");
+        Directory.CreateDirectory(pics);
+        string outPath = Path.Combine(pics, $"BangViet_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+        ImageExportService.ExportPageToPng(ActivePage, outPath);
+        TxtSaveStatus.Text = $"● Đã chụp bảng: {outPath}";
+        MessageBox.Show($"Đã lưu ảnh chụp bảng tại:\n{outPath}", "Chụp ảnh bảng", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void BtnRecordVideo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_recorderService.IsRecording)
+        {
+            _recorderService.Stop();
+            BtnRecordVideo.Content = "🔴 Ghi hình";
+            TxtSaveStatus.Text = $"● Đã lưu video ({_recorderService.FramesCaptured} khung hình)";
+            MessageBox.Show($"Đã lưu video bài giảng tại:\n{_recorderService.OutputPath}", "Ghi hình bài giảng", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var dlg = new SaveFileDialog
+        {
+            Filter = "Video bài giảng (*.avi)|*.avi",
+            FileName = $"BaiGiang_{DateTime.Now:yyyyMMdd_HHmmss}.avi",
+            Title = "Chọn nơi lưu Video bài giảng"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        _recorderService.Start(dlg.FileName, InkSurface, fps: 8);
+        BtnRecordVideo.Content = "⏹ Dừng ghi";
+        TxtSaveStatus.Text = "● Đang ghi hình bài giảng...";
+    }
+
+    private void BtnStartReveal_Click(object sender, RoutedEventArgs e)
+    {
+        _revealController.StartStepByStepReveal(ActivePage);
+        InkSurface.PresentationRevealStep = _revealController.CurrentStep;
+        InkSurface.RedrawAll();
+        TxtSaveStatus.Text = $"● Trình chiếu bước {_revealController.CurrentStep}/{_revealController.MaxSteps}";
+    }
+
+    private void BtnNextReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_revealController.IsRevealModeActive) return;
+        InkSurface.PresentationRevealStep = _revealController.NextStep();
+        InkSurface.RedrawAll();
+        TxtSaveStatus.Text = $"● Trình chiếu bước {_revealController.CurrentStep}/{_revealController.MaxSteps}";
+    }
+
+    private void BtnPrevReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_revealController.IsRevealModeActive) return;
+        InkSurface.PresentationRevealStep = _revealController.PreviousStep();
+        InkSurface.RedrawAll();
+        TxtSaveStatus.Text = $"● Trình chiếu bước {_revealController.CurrentStep}/{_revealController.MaxSteps}";
+    }
+
+    private void BtnExitReveal_Click(object sender, RoutedEventArgs e)
+    {
+        _revealController.ExitRevealMode(ActivePage);
+        InkSurface.PresentationRevealStep = int.MaxValue;
+        InkSurface.RedrawAll();
+        TxtSaveStatus.Text = "● Đã hiển thị toàn bộ nội dung";
+    }
+
+    #endregion
+}

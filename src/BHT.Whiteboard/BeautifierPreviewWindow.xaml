@@ -1,0 +1,111 @@
+<Window x:Class="BHT.Whiteboard.BeautifierPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AI Làm Đẹp Chữ Viết Tay → Chữ Đánh Máy Ngay Ngắn"
+        Width="980" Height="640" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Typography & Mode Controls -->
+        <Border Grid.Row="0" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10" Padding="10" Margin="0,0,0,10">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="Chế độ:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                <ComboBox x:Name="CmbMode" Width="280" Margin="0,0,12,4" SelectionChanged="CmbMode_SelectionChanged">
+                    <ComboBoxItem Content="AI Đọc → Chữ đánh máy ngay ngắn theo hàng" Tag="HandwritingToText"/>
+                    <ComboBoxItem Content="Làm đẹp nhẹ (Giữ nguyên nét viết tay)" Tag="Light"/>
+                    <ComboBoxItem Content="Làm đẹp tiêu chuẩn (Thẳng hàng nét tay)" Tag="Standard"/>
+                    <ComboBoxItem Content="Chữ viết tay thanh đậm" Tag="TeacherBoard"/>
+                </ComboBox>
+
+                <StackPanel x:Name="PanelOutputFont" Orientation="Horizontal" Margin="0,0,10,4">
+                    <TextBlock Text="Font chữ:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="CmbOutputFont" Width="210" Margin="0,0,10,0" SelectionChanged="TypedStyle_Changed"/>
+
+                    <TextBlock Text="Cỡ chữ:" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="CmbFontSize" Width="62" Margin="0,0,8,0" SelectionChanged="TypedStyle_Changed">
+                        <ComboBoxItem Content="18"/>
+                        <ComboBoxItem Content="22"/>
+                        <ComboBoxItem Content="26" IsSelected="True"/>
+                        <ComboBoxItem Content="30"/>
+                        <ComboBoxItem Content="36"/>
+                        <ComboBoxItem Content="44"/>
+                    </ComboBox>
+
+                    <TextBlock Text="Giãn dòng:" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="CmbLineSpacing" Width="66" Margin="0,0,8,0" SelectionChanged="TypedStyle_Changed">
+                        <ComboBoxItem Content="1.25"/>
+                        <ComboBoxItem Content="1.45" IsSelected="True"/>
+                        <ComboBoxItem Content="1.75"/>
+                        <ComboBoxItem Content="2.0"/>
+                    </ComboBox>
+
+                    <ToggleButton x:Name="BtnBold" Content="B" FontWeight="Bold" Width="30" Margin="0,0,4,0" Click="TypedStyle_Click"/>
+                    <ToggleButton x:Name="BtnItalic" Content="I" FontStyle="Italic" Width="30" Margin="0,0,8,0" Click="TypedStyle_Click"/>
+
+                    <ComboBox x:Name="CmbAlign" Width="92" SelectedIndex="0" SelectionChanged="TypedStyle_Changed">
+                        <ComboBoxItem Content="Căn trái" Tag="Left"/>
+                        <ComboBoxItem Content="Căn giữa" Tag="Center"/>
+                        <ComboBoxItem Content="Căn phải" Tag="Right"/>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel x:Name="PanelVectorControls" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,4">
+                    <TextBlock Text="Mức độ:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,6,0"/>
+                    <Slider x:Name="SldIntensity" Minimum="10" Maximum="100" Value="85" Width="130" VerticalAlignment="Center"
+                            ValueChanged="SldIntensity_ValueChanged"/>
+                    <TextBlock x:Name="TxtIntensity" Text="85%" VerticalAlignment="Center" Width="40" Margin="4,0,10,0" FontWeight="Bold"/>
+                    <CheckBox x:Name="ChkOverlayOriginal" Content="So sánh đè nét gốc" VerticalAlignment="Center"
+                              IsChecked="True" Checked="ChkOverlay_Changed" Unchecked="ChkOverlay_Changed"/>
+                </StackPanel>
+            </WrapPanel>
+        </Border>
+
+        <!-- Metrics Summary -->
+        <TextBlock x:Name="TxtMetrics" Grid.Row="1" Margin="0,0,0,8" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+        <!-- Side-by-side Before / After Comparison -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="White" BorderBrush="{DynamicResource BorderBrushSoft}" BorderThickness="1" CornerRadius="8">
+                <Grid>
+                    <TextBlock Text="TRƯỚC (Chữ viết tay trên bảng)" Margin="10,6" FontWeight="Bold" Foreground="#FF64748B" FontSize="12" VerticalAlignment="Top"/>
+                    <Image x:Name="ImgBefore" Stretch="Uniform" Margin="10,28,10,10"/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Background="White" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2" CornerRadius="8">
+                <Grid>
+                    <TextBlock x:Name="TxtAfterLabel" Text="SAU (Chữ đánh máy ngay ngắn thẳng hàng)" Margin="10,6" FontWeight="Bold" Foreground="#FF2563EB" FontSize="12" VerticalAlignment="Top"/>
+                    <Image x:Name="ImgAfter" Stretch="Uniform" Margin="10,28,10,10" Visibility="Collapsed"/>
+                    <TextBox x:Name="TxtRecognizedOutput" Margin="14,32,14,14"
+                             AcceptsReturn="True" TextWrapping="NoWrap"
+                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
+                             FontSize="26" Padding="14" Background="#FFFCFDFE"
+                             BorderThickness="1" BorderBrush="#FFCBD5E1"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Actions -->
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button Content="↩ Hoàn nguyên về nét gốc" Style="{StaticResource ActionButtonStyle}"
+                    DockPanel.Dock="Left" Click="BtnRevert_Click"/>
+
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Button Content="Hủy" Style="{StaticResource ActionButtonStyle}" Width="100" Margin="0,0,8,0" Click="BtnCancel_Click"/>
+                <Button Content="✔ Áp dụng lên bảng" Style="{StaticResource ActionButtonStyle}" Width="165" Click="BtnAccept_Click"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

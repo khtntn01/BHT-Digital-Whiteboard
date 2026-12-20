@@ -1,0 +1,337 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using BHT.Core.Canvas;
+using BHT.Core.Models;
+using BHT.InkEngine;
+
+namespace BHT.DrawingTools;
+
+public static class ShapeRenderer
+{
+    public static void RenderShape(DrawingContext dc, ShapeElement shape)
+    {
+        var strokeBrush = StrokeGeometryBuilder.CreateFrozenBrush(shape.StrokeColorHex, shape.Opacity);
+        var fillBrush = StrokeGeometryBuilder.CreateFrozenBrush(shape.FillColorHex, shape.Opacity);
+        var pen = new Pen(strokeBrush, shape.StrokeThickness)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round
+        };
+        if (shape.ShapeKind == ShapeKind.DashedLine || shape.IsDashed)
+            pen.DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0);
+        pen.Freeze();
+
+        bool hasRotation = Math.Abs(shape.RotationDegrees) > 0.01;
+        if (hasRotation)
+        {
+            dc.PushTransform(new RotateTransform(
+                shape.RotationDegrees,
+                shape.X + shape.Width * 0.5,
+                shape.Y + shape.Height * 0.5));
+        }
+
+        switch (shape.ShapeKind)
+        {
+            case ShapeKind.Line:
+            case ShapeKind.DashedLine:
+            {
+                var (p1, p2) = GetEndpoints(shape);
+                dc.DrawLine(pen, p1, p2);
+                break;
+            }
+
+            case ShapeKind.Arrow:
+            {
+                var (p1, p2) = GetEndpoints(shape);
+                dc.DrawLine(pen, p1, p2);
+                DrawArrowHead(dc, strokeBrush, p1, p2, Math.Max(10, shape.StrokeThickness * 4.0));
+                break;
+            }
+
+            case ShapeKind.Circle:
+            {
+                double d = Math.Min(Math.Abs(shape.Width), Math.Abs(shape.Height));
+                double r = Math.Max(2, d * 0.5);
+                var center = new Point(shape.X + shape.Width * 0.5, shape.Y + shape.Height * 0.5);
+                dc.DrawEllipse(fillBrush, pen, center, r, r);
+                break;
+            }
+
+            case ShapeKind.Ellipse:
+            {
+                var center = new Point(shape.X + shape.Width * 0.5, shape.Y + shape.Height * 0.5);
+                dc.DrawEllipse(fillBrush, pen, center, Math.Max(2, shape.Width * 0.5), Math.Max(2, shape.Height * 0.5));
+                break;
+            }
+
+            case ShapeKind.Square:
+            {
+                double side = Math.Min(shape.Width, shape.Height);
+                dc.DrawRectangle(fillBrush, pen, new Rect(shape.X, shape.Y, Math.Max(2, side), Math.Max(2, side)));
+                break;
+            }
+
+            case ShapeKind.Rectangle:
+                dc.DrawRectangle(fillBrush, pen, new Rect(shape.X, shape.Y, Math.Max(2, shape.Width), Math.Max(2, shape.Height)));
+                break;
+
+            case ShapeKind.Triangle:
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    ctx.BeginFigure(new Point(shape.X + shape.Width * 0.5, shape.Y), true, true);
+                    ctx.LineTo(new Point(shape.X + shape.Width, shape.Y + shape.Height), true, true);
+                    ctx.LineTo(new Point(shape.X, shape.Y + shape.Height), true, true);
+                }
+                geo.Freeze();
+                dc.DrawGeometry(fillBrush, pen, geo);
+                break;
+            }
+
+            case ShapeKind.Polygon:
+            {
+                // Regular hexagon by default (or custom ControlPoints if provided)
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    if (shape.ControlPoints.Count >= 3)
+                    {
+                        ctx.BeginFigure(new Point(shape.ControlPoints[0].X, shape.ControlPoints[0].Y), true, true);
+                        for (int i = 1; i < shape.ControlPoints.Count; i++)
+                            ctx.LineTo(new Point(shape.ControlPoints[i].X, shape.ControlPoints[i].Y), true, true);
+                    }
+                    else
+                    {
+                        int sides = 6;
+                        double cx = shape.X + shape.Width * 0.5;
+                        double cy = shape.Y + shape.Height * 0.5;
+                        double rx = Math.Max(4, shape.Width * 0.5);
+                        double ry = Math.Max(4, shape.Height * 0.5);
+                        for (int i = 0; i < sides; i++)
+                        {
+                            double ang = -Math.PI / 2 + i * 2 * Math.PI / sides;
+                            var pt = new Point(cx + rx * Math.Cos(ang), cy + ry * Math.Sin(ang));
+                            if (i == 0) ctx.BeginFigure(pt, true, true);
+                            else ctx.LineTo(pt, true, true);
+                        }
+                    }
+                }
+                geo.Freeze();
+                dc.DrawGeometry(fillBrush, pen, geo);
+                break;
+            }
+
+            case ShapeKind.Curve:
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    if (shape.ControlPoints.Count > 3)
+                    {
+                        // Multi-point smooth curve (e.g., plotted y = f(x) function graph or zigzag)
+                        ctx.BeginFigure(new Point(shape.ControlPoints[0].X, shape.ControlPoints[0].Y), false, false);
+                        for (int i = 1; i < shape.ControlPoints.Count; i++)
+                            ctx.LineTo(new Point(shape.ControlPoints[i].X, shape.ControlPoints[i].Y), true, true);
+                    }
+                    else
+                    {
+                        var p0 = new Point(shape.X, shape.Y + shape.Height);
+                        var pCtrl = new Point(shape.X + shape.Width * 0.5, shape.Y - shape.Height * 0.35);
+                        var p2 = new Point(shape.X + shape.Width, shape.Y + shape.Height);
+                        if (shape.ControlPoints.Count == 3)
+                        {
+                            p0 = new Point(shape.ControlPoints[0].X, shape.ControlPoints[0].Y);
+                            pCtrl = new Point(shape.ControlPoints[1].X, shape.ControlPoints[1].Y);
+                            p2 = new Point(shape.ControlPoints[2].X, shape.ControlPoints[2].Y);
+                        }
+                        ctx.BeginFigure(p0, false, false);
+                        ctx.QuadraticBezierTo(pCtrl, p2, true, true);
+                    }
+                }
+                geo.Freeze();
+                dc.DrawGeometry(null, pen, geo);
+                break;
+            }
+
+            case ShapeKind.CircularArc:
+            {
+                double cx = shape.X + shape.Width * 0.5;
+                double cy = shape.Y + shape.Height * 0.5;
+                double rx = Math.Max(4, shape.Width * 0.5);
+                double ry = Math.Max(4, shape.Height * 0.5);
+                double startRad = shape.ArcStartAngle * Math.PI / 180.0;
+                double sweepDeg = Math.Clamp(shape.ArcSweepAngle, 1, 359);
+                double endRad = (shape.ArcStartAngle + sweepDeg) * Math.PI / 180.0;
+
+                var startPt = new Point(cx + rx * Math.Cos(startRad), cy + ry * Math.Sin(startRad));
+                var endPt = new Point(cx + rx * Math.Cos(endRad), cy + ry * Math.Sin(endRad));
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    ctx.BeginFigure(startPt, false, false);
+                    ctx.ArcTo(endPt, new Size(rx, ry), 0, sweepDeg > 180, SweepDirection.Clockwise, true, true);
+                }
+                geo.Freeze();
+                dc.DrawGeometry(null, pen, geo);
+                break;
+            }
+
+            case ShapeKind.CoordinateAxis:
+                DrawCoordinateAxis(dc, shape, pen, strokeBrush);
+                break;
+        }
+
+        if (hasRotation) dc.Pop();
+    }
+
+    private static (Point P1, Point P2) GetEndpoints(ShapeElement shape)
+    {
+        if (shape.ControlPoints.Count >= 2)
+        {
+            return (
+                new Point(shape.ControlPoints[0].X, shape.ControlPoints[0].Y),
+                new Point(shape.ControlPoints[1].X, shape.ControlPoints[1].Y));
+        }
+        return (new Point(shape.X, shape.Y), new Point(shape.X + shape.Width, shape.Y + shape.Height));
+    }
+
+    private static void DrawArrowHead(DrawingContext dc, Brush brush, Point p1, Point p2, double headSize)
+    {
+        double angle = Math.Atan2(p2.Y - p1.Y, p2.X - p1.X);
+        const double spread = 0.44;
+        var a1 = new Point(p2.X - headSize * Math.Cos(angle - spread), p2.Y - headSize * Math.Sin(angle - spread));
+        var a2 = new Point(p2.X - headSize * Math.Cos(angle + spread), p2.Y - headSize * Math.Sin(angle + spread));
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(p2, true, true);
+            ctx.LineTo(a1, true, true);
+            ctx.LineTo(a2, true, true);
+        }
+        geo.Freeze();
+        dc.DrawGeometry(brush, null, geo);
+    }
+
+    private static void DrawCoordinateAxis(DrawingContext dc, ShapeElement shape, Pen pen, Brush labelBrush)
+    {
+        double ox = shape.X + shape.Width * 0.5;
+        double oy = shape.Y + shape.Height * 0.5;
+        double left = shape.X;
+        double right = shape.X + shape.Width;
+        double top = shape.Y;
+        double bottom = shape.Y + shape.Height;
+
+        // X axis & Y axis
+        dc.DrawLine(pen, new Point(left, oy), new Point(right, oy));
+        DrawArrowHead(dc, labelBrush, new Point(left, oy), new Point(right, oy), 11);
+
+        dc.DrawLine(pen, new Point(ox, bottom), new Point(ox, top));
+        DrawArrowHead(dc, labelBrush, new Point(ox, bottom), new Point(ox, top), 11);
+
+        // Tick marks every 32px
+        double step = 32;
+        var tickPen = new Pen(labelBrush, Math.Max(1.0, pen.Thickness * 0.6));
+        tickPen.Freeze();
+
+        var typeface = new Typeface("Segoe UI");
+        int maxTickX = (int)Math.Floor((shape.Width * 0.5 - 18) / step);
+        for (int i = -maxTickX; i <= maxTickX; i++)
+        {
+            if (i == 0) continue;
+            double tx = ox + i * step;
+            dc.DrawLine(tickPen, new Point(tx, oy - 4), new Point(tx, oy + 4));
+            if (shape.ShowGridNumbers)
+                DrawLabel(dc, i.ToString(CultureInfo.InvariantCulture), tx - 5, oy + 6, 11, labelBrush, typeface);
+        }
+
+        int maxTickY = (int)Math.Floor((shape.Height * 0.5 - 18) / step);
+        for (int j = -maxTickY; j <= maxTickY; j++)
+        {
+            if (j == 0) continue;
+            double ty = oy - j * step;
+            dc.DrawLine(tickPen, new Point(ox - 4, ty), new Point(ox + 4, ty));
+            if (shape.ShowGridNumbers)
+                DrawLabel(dc, j.ToString(CultureInfo.InvariantCulture), ox + 7, ty - 7, 11, labelBrush, typeface);
+        }
+
+        DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
+        DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
+        DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
+    }
+
+    private static void DrawLabel(DrawingContext dc, string text, double x, double y, double size, Brush brush, Typeface tf)
+    {
+        var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, tf, size, brush, 1.0);
+        dc.DrawText(ft, new Point(x, y));
+    }
+
+    public static ShapeElement CreateFromDrag(ShapeKind kind, Point startWorld, Point endWorld, string strokeHex, string fillHex, double thickness, bool constrain)
+    {
+        double x1 = startWorld.X, y1 = startWorld.Y;
+        double x2 = endWorld.X, y2 = endWorld.Y;
+
+        if (constrain)
+        {
+            if (kind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
+            {
+                double ang = Math.Atan2(y2 - y1, x2 - x1);
+                double snapped = Math.Round(ang / (Math.PI / 4)) * (Math.PI / 4);
+                double len = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+                x2 = x1 + len * Math.Cos(snapped);
+                y2 = y1 + len * Math.Sin(snapped);
+            }
+            else
+            {
+                double side = Math.Max(Math.Abs(x2 - x1), Math.Abs(y2 - y1));
+                x2 = x1 + Math.Sign(x2 - x1 == 0 ? 1 : x2 - x1) * side;
+                y2 = y1 + Math.Sign(y2 - y1 == 0 ? 1 : y2 - y1) * side;
+            }
+        }
+
+        var shape = new ShapeElement
+        {
+            ShapeKind = kind,
+            StrokeColorHex = strokeHex,
+            FillColorHex = fillHex,
+            StrokeThickness = thickness
+        };
+
+        if (kind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
+        {
+            shape.ControlPoints = new List<InkPoint> { new(x1, y1), new(x2, y2) };
+            shape.X = Math.Min(x1, x2);
+            shape.Y = Math.Min(y1, y2);
+            shape.Width = Math.Max(4, Math.Abs(x2 - x1));
+            shape.Height = Math.Max(4, Math.Abs(y2 - y1));
+        }
+        else
+        {
+            shape.X = Math.Min(x1, x2);
+            shape.Y = Math.Min(y1, y2);
+            shape.Width = Math.Max(8, Math.Abs(x2 - x1));
+            shape.Height = Math.Max(8, Math.Abs(y2 - y1));
+            if (kind is ShapeKind.Circle or ShapeKind.Square)
+            {
+                double side = Math.Max(shape.Width, shape.Height);
+                shape.Width = side;
+                shape.Height = side;
+            }
+        }
+
+        return shape;
+    }
+
+    public static bool HitTest(ShapeElement shape, double wx, double wy, double tol = 8.0)
+    {
+        if (shape.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
+        {
+            var (p1, p2) = GetEndpoints(shape);
+            return StrokeMath.DistancePointToSegment(wx, wy, p1.X, p1.Y, p2.X, p2.Y) <= tol + shape.StrokeThickness;
+        }
+        return shape.Bounds.Inflate(tol).Contains(wx, wy);
+    }
+}
