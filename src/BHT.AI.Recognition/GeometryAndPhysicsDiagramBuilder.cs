@@ -332,22 +332,35 @@ public static class GeometryAndPhysicsDiagramBuilder
         }
 
         double w = 320 * s, h = 210 * s;
-        // Main outer loop (Source on top, Switch K, Branch 1 middle R1, Branch 2 bottom R2)
-        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = x, Y = y + 30 * s, Width = w, Height = h - 30 * s, StrokeColorHex = color, StrokeThickness = t });
-        AddLine(list, new Point(x, y + 120 * s), new Point(x + w, y + 120 * s), color, t);
+        double topY = y + 30 * s, midY = y + 120 * s, botY = y + h;
+        double batL = x + w * 0.45, batR = x + w * 0.55;
+        double resL = x + w * 0.34, resR = x + w * 0.66;
+
+        // Top wire split cleanly at battery
+        AddLine(list, new Point(x, topY), new Point(batL, topY), color, t);
+        AddLine(list, new Point(batR, topY), new Point(x + w, topY), color, t);
+        AddLine(list, new Point(x, topY), new Point(x, botY), color, t);
+        AddLine(list, new Point(x + w, topY), new Point(x + w, botY), color, t);
+
+        // Middle branch R1 & Bottom branch R2 (wires stop at resistor boundaries)
+        AddLine(list, new Point(x, midY), new Point(resL, midY), color, t);
+        AddLine(list, new Point(resR, midY), new Point(x + w, midY), color, t);
+        AddLine(list, new Point(x, botY), new Point(resL, botY), color, t);
+        AddLine(list, new Point(resR, botY), new Point(x + w, botY), color, t);
 
         // Battery on top
-        AddLine(list, new Point(x + w * 0.45, y + 12 * s), new Point(x + w * 0.45, y + 48 * s), "#FFDC2626", t + 1);
-        AddLine(list, new Point(x + w * 0.53, y + 21 * s), new Point(x + w * 0.53, y + 39 * s), color, t + 2);
+        AddLine(list, new Point(batL, topY - 18 * s), new Point(batL, topY + 18 * s), "#FFDC2626", t);
+        AddLine(list, new Point(batR, topY - 10 * s), new Point(batR, topY + 10 * s), color, t + 2.0);
 
-        // Resistors R1 & R2
-        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = x + w * 0.34, Y = y + 106 * s, Width = w * 0.32, Height = 28 * s, StrokeColorHex = "#FF1D4ED8", FillColorHex = "#FFDBEAFE", StrokeThickness = t });
-        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = x + w * 0.34, Y = y + h - 14 * s, Width = w * 0.32, Height = 28 * s, StrokeColorHex = "#FF059669", FillColorHex = "#FFD1FAE5", StrokeThickness = t });
+        // Resistors R1 & R2 with centered labels
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = resL, Y = midY - 14 * s, Width = resR - resL, Height = 28 * s, StrokeColorHex = "#FF1D4ED8", FillColorHex = "#FFDBEAFE", StrokeThickness = t });
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = resL, Y = botY - 14 * s, Width = resR - resL, Height = 28 * s, StrokeColorHex = "#FF059669", FillColorHex = "#FFD1FAE5", StrokeThickness = t });
 
-        AddLabel(list, "+  Nguồn  −", x + w * 0.38, y - 10 * s, 14, "#FFDC2626");
-        AddLabel(list, "R₁", x + w * 0.46, y + 110 * s, 15, "#FF1D4ED8");
-        AddLabel(list, "R₂", x + w * 0.46, y + h - 10 * s, 15, "#FF059669");
-        AddLabel(list, "Mạch song song: I = I₁ + I₂, U = U₁ = U₂", x, y + h + 26 * s, 14, "#FF1D4ED8");
+        list.Add(new TextElement { X = batL - 12 * s, Y = topY - 40 * s, Width = 24 * s, Height = 22, Text = "+", FontSize = 15, ColorHex = "#FFDC2626", IsBold = true, Alignment = "Center" });
+        list.Add(new TextElement { X = batR - 12 * s, Y = topY - 40 * s, Width = 24 * s, Height = 22, Text = "−", FontSize = 15, ColorHex = color, IsBold = true, Alignment = "Center" });
+        list.Add(new TextElement { X = resL, Y = midY - 14 * s, Width = resR - resL, Height = 28 * s, Text = "R₁", FontSize = 15, ColorHex = "#FF1D4ED8", IsBold = true, Alignment = "Center" });
+        list.Add(new TextElement { X = resL, Y = botY - 14 * s, Width = resR - resL, Height = 28 * s, Text = "R₂", FontSize = 15, ColorHex = "#FF059669", IsBold = true, Alignment = "Center" });
+        AddLabel(list, "Mạch song song: I = I₁ + I₂, U = U₁ = U₂", x, botY + 24 * s, 14, "#FF1D4ED8");
     }
 
     private static void BuildOpticsInterface(List<BoardElement> list, double x, double y, double s, string color, double t, bool isRefraction)
@@ -385,10 +398,10 @@ public static class GeometryAndPhysicsDiagramBuilder
     private static void BuildLensObjectImage(List<BoardElement> list, double x, double y, double s, string color, double t)
     {
         double ox = x + 195 * s, oy = y + 125 * s, f = 85 * s;
-        // Optical axis & converging lens
+        // Optical axis & converging lens (both outward arrowheads ↑ and ↓)
         AddLine(list, new Point(x, oy), new Point(x + 390 * s, oy), color, t * 0.85);
-        AddLine(list, new Point(ox, oy - 95 * s), new Point(ox, oy + 95 * s), "#FF0891B2", t + 0.8);
-        list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = ox, Y = oy - 95 * s, Width = 2, Height = 190 * s, ControlPoints = { new(ox, oy + 95 * s), new(ox, oy - 95 * s) }, StrokeColorHex = "#FF0891B2", StrokeThickness = t });
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = ox, Y = oy - 95 * s, Width = 2, Height = 190 * s, ControlPoints = { new(ox, oy + 95 * s), new(ox, oy - 95 * s) }, StrokeColorHex = "#FF0891B2", StrokeThickness = t + 0.6 });
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = ox, Y = oy - 95 * s, Width = 2, Height = 190 * s, ControlPoints = { new(ox, oy - 95 * s), new(ox, oy + 95 * s) }, StrokeColorHex = "#FF0891B2", StrokeThickness = t + 0.6 });
 
         // Object AB at d = 1.6f
         double objX = ox - 135 * s, objH = 52 * s;

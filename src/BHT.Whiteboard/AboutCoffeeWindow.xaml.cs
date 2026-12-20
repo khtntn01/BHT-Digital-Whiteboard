@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
 
 namespace BHT.Whiteboard;
@@ -9,6 +8,7 @@ public partial class AboutCoffeeWindow : Window
     public AboutCoffeeWindow()
     {
         InitializeComponent();
+        TxtAppVersionBadge.Text = $"Phiên bản v{GitHubUpdateService.CurrentVersion}";
     }
 
     private void BtnBack_Click(object sender, RoutedEventArgs e) => Close();
@@ -25,64 +25,74 @@ public partial class AboutCoffeeWindow : Window
         TxtCopyStatus.Text = "✅ Đã sao chép nội dung chuyển khoản! Cảm ơn thầy/cô ♥";
     }
 
-    private void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
+    private async void BtnCheckUpdate_Click(object sender, RoutedEventArgs e)
     {
-        string? repoUrl = TryGetGitHubOriginWebUrl();
-        if (!string.IsNullOrEmpty(repoUrl))
+        BtnUpdateApp.IsEnabled = false;
+        TxtUpdateInfo.Text = "Đang kiểm tra phiên bản mới từ GitHub...";
+        try
         {
-            Process.Start(new ProcessStartInfo($"{repoUrl}/releases") { UseShellExecute = true });
-            TxtUpdateInfo.Text = $"Đã mở trang GitHub Releases ({repoUrl}/releases) để kiểm tra bản cập nhật mới.";
+            var latest = await GitHubUpdateService.CheckForUpdateAsync();
+            if (latest == null)
+            {
+                TxtUpdateInfo.Text = $"Không thể kết nối GitHub hoặc chưa có Release công khai (đang dùng v{GitHubUpdateService.CurrentVersion}).";
+                MessageBox.Show(
+                    $"Hiện chưa tìm thấy bản phát hành mới trên GitHub ({GitHubUpdateService.ReleasesWebUrl}).\nPhiên bản hiện tại: v{GitHubUpdateService.CurrentVersion}.",
+                    "Kiểm tra cập nhật",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            if (!latest.IsNewerThanCurrent)
+            {
+                TxtUpdateInfo.Text = $"Bạn đang sử dụng phiên bản mới nhất ({latest.TagName}).";
+                MessageBox.Show(
+                    $"Phần mềm đang ở phiên bản mới nhất ({latest.TagName})!",
+                    "Cập nhật phần mềm",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var confirm = MessageBox.Show(
+                $"Đã phát hiện phiên bản mới {latest.TagName} trên GitHub!\n\n{latest.ReleaseNotes}\n\nBạn có muốn tải xuống và cập nhật tự động ngay bây giờ không?",
+                "Cập nhật BHT Digital Whiteboard",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes)
+            {
+                TxtUpdateInfo.Text = $"Có bản cập nhật mới {latest.TagName}. Nhấn Cập nhật phần mềm để cài đặt.";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(latest.SetupDownloadUrl))
+            {
+                var progress = new Progress<int>(pct =>
+                {
+                    TxtUpdateInfo.Text = $"Đang tải bộ cài đặt {latest.TagName}: {pct}%...";
+                });
+                string setupPath = await GitHubUpdateService.DownloadInstallerAsync(latest.SetupDownloadUrl, progress);
+                TxtUpdateInfo.Text = "Tải xong! Đang chạy trình cập nhật...";
+                GitHubUpdateService.LaunchUpdaterAndExit(setupPath);
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo(latest.HtmlUrl) { UseShellExecute = true });
+            }
         }
-        else
+        catch (Exception ex)
         {
-            MessageBox.Show(
-                "Phiên bản hiện tại: v1.1.0 (2026-12-20).\n\nKho GitHub cập nhật trực tuyến chưa được gắn địa chỉ remote 'origin'. Sau khi gắn remote GitHub cho dự án, nút này sẽ mở thẳng trang GitHub Releases để tải bản mới.",
-                "Kiểm tra cập nhật phần mềm",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            TxtUpdateInfo.Text = $"Lỗi kiểm tra cập nhật: {ex.Message}";
+        }
+        finally
+        {
+            BtnUpdateApp.IsEnabled = true;
         }
     }
 
     private void BtnOpenReleaseFolder_Click(object sender, RoutedEventArgs e)
     {
-        string? repoUrl = TryGetGitHubOriginWebUrl();
-        if (!string.IsNullOrEmpty(repoUrl))
-        {
-            Process.Start(new ProcessStartInfo(repoUrl) { UseShellExecute = true });
-            return;
-        }
-
-        string appDir = AppContext.BaseDirectory;
-        if (Directory.Exists(appDir))
-            Process.Start(new ProcessStartInfo("explorer.exe", appDir) { UseShellExecute = true });
-    }
-
-    private static string? TryGetGitHubOriginWebUrl()
-    {
-        try
-        {
-            var psi = new ProcessStartInfo("git", "remote get-url origin")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = AppContext.BaseDirectory
-            };
-            using var p = Process.Start(psi);
-            if (p == null) return null;
-            string raw = p.StandardOutput.ReadToEnd().Trim();
-            p.WaitForExit(1500);
-            if (p.ExitCode != 0 || string.IsNullOrWhiteSpace(raw)) return null;
-            if (raw.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-                raw = raw[..^4];
-            if (raw.StartsWith("git@github.com:", StringComparison.OrdinalIgnoreCase))
-                raw = "https://github.com/" + raw["git@github.com:".Length..];
-            return raw.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? raw : null;
-        }
-        catch
-        {
-            return null;
-        }
+        Process.Start(new ProcessStartInfo(GitHubUpdateService.ReleasesWebUrl) { UseShellExecute = true });
     }
 }

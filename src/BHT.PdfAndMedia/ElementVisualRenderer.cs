@@ -105,7 +105,7 @@ public static class ElementVisualRenderer
             fg,
             1.0)
         {
-            MaxTextWidth = Math.Max(40, txt.Width - 12),
+            MaxTextWidth = Math.Max(4, txt.Width - 4),
             TextAlignment = txt.Alignment switch
             {
                 "Center" => TextAlignment.Center,
@@ -117,7 +117,10 @@ public static class ElementVisualRenderer
         if (txt.IsUnderline)
             ft.SetTextDecorations(TextDecorations.Underline);
 
-        dc.DrawText(ft, new Point(txt.X + 6, txt.Y + 6));
+        double drawY = string.Equals(txt.Alignment, "Center", StringComparison.OrdinalIgnoreCase)
+            ? txt.Y + Math.Max(0, (txt.Height - ft.Height) * 0.5)
+            : txt.Y + 6;
+        dc.DrawText(ft, new Point(txt.X + 2, drawY));
     }
 
     public static Size MeasureMath(string latex, double fontSize)

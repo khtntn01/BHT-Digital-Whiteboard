@@ -244,10 +244,36 @@
                                         <Button Content="⬇ Từ trên" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="15|62"/>
                                     </WrapPanel>
                                     <CheckBox x:Name="ChkSel3DLabels" Content="Hiện tên đỉnh &amp; ký hiệu (S, A, B, O...)" IsChecked="True" Margin="0,0,0,5" Checked="Sel3DProp_Changed" Unchecked="Sel3DProp_Changed"/>
-                                    <TextBlock Text="Màu nét khối 3D:" FontSize="11" Margin="0,0,0,3"/>
+                                    <TextBlock Text="Màu nét chung toàn khối 3D:" FontSize="11" Margin="0,0,0,3"/>
                                     <WrapPanel x:Name="Sel3DColors" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Độ dày nét khối 3D:" FontSize="11"/>
+                                    <TextBlock Text="Độ dày nét chung khối 3D:" FontSize="11"/>
                                     <Slider x:Name="SldSel3DThickness" Minimum="1" Maximum="10" Value="2.6" ValueChanged="Sel3DProp_Changed"/>
+
+                                    <Separator Margin="0,6,0,6"/>
+                                    <TextBlock Text="TÙY CHỈNH TỪNG CẠNH / THÀNH PHẦN:" FontWeight="Bold" FontSize="11" Foreground="#FF1D4ED8" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="CmbSel3DEdge" Margin="0,0,0,5" SelectionChanged="CmbSel3DEdge_SelectionChanged"/>
+                                    <TextBlock Text="Màu riêng cho cạnh đang chọn:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="Sel3DEdgeColors" Margin="0,0,0,4"/>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Kiểu nét cạnh:" FontSize="11"/>
+                                            <ComboBox x:Name="CmbSel3DEdgeDash" SelectedIndex="0" SelectionChanged="Sel3DEdgeProp_Changed">
+                                                <ComboBoxItem Content="Tự động 3D" Tag="Auto"/>
+                                                <ComboBoxItem Content="Luôn nét liền" Tag="Solid"/>
+                                                <ComboBoxItem Content="Luôn nét đứt" Tag="Dashed"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Độ dày cạnh:" FontSize="11"/>
+                                            <Slider x:Name="SldSel3DEdgeThickness" Minimum="1" Maximum="10" Value="2.6" ValueChanged="Sel3DEdgeProp_Changed"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Button x:Name="BtnBakeSolid3D" Content="🔓 Tách rời từng cạnh (chỉnh độc lập)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,2" Click="BtnBakeSolid3D_Click"/>
                                 </StackPanel>
 
                                 <!-- Dynamic Shape Inspector -->

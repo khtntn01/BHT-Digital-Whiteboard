@@ -369,6 +369,11 @@ public sealed class TeachingAssistantService
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LightReflection, spawnX, spawnY, 1.0, colorHex));
             return new AiPromptResponse("🔆 Đã vẽ **Sơ đồ Phản xạ ánh sáng** (tia tới SI, pháp tuyến NN', tia phản xạ IR, i = i').", drawn, "Vẽ phản xạ ánh sáng");
         }
+        if ((lower.Contains("phân kỳ") || lower.Contains("phân kì")) && lower.Contains("thấu kính"))
+        {
+            drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, spawnX, spawnY, 1.0));
+            return new AiPromptResponse("🔍 Đã vẽ sơ đồ Thấu kính phân kỳ (rìa dày hai mặt lõm, không mũi tên) kèm quang tâm O và tiêu điểm F, F'.", drawn, "Vẽ thấu kính phân kỳ");
+        }
         if (lower.Contains("vật sáng") || lower.Contains("tạo ảnh") || (lower.Contains("thấu kính") && lower.Contains("ab")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LensObjectImage, spawnX, spawnY, 1.0, colorHex));
@@ -383,11 +388,6 @@ public sealed class TeachingAssistantService
         {
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.ConvergingLens, spawnX, spawnY, 1.0));
             return new AiPromptResponse("🔍 Đã vẽ sơ đồ Thấu kính hội tụ kèm trục chính và tiêu điểm F, F'.", drawn, "Vẽ thấu kính hội tụ");
-        }
-        if (lower.Contains("thấu kính phân kỳ"))
-        {
-            drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("🔍 Đã vẽ sơ đồ Thấu kính phân kỳ kèm trục chính và tiêu điểm F, F'.", drawn, "Vẽ thấu kính phân kỳ");
         }
         if (lower.Contains("mặt phẳng nghiêng"))
         {

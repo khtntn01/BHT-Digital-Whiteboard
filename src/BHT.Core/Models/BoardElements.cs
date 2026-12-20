@@ -216,6 +216,21 @@ public sealed class MaskCurtainElement : BoardElement
     };
 }
 
+public sealed class Solid3DEdgeStyle
+{
+    public string? ColorHex { get; set; }
+    public double? Thickness { get; set; }
+    /// <summary>null = tự động theo góc 3D, true = luôn nét đứt, false = luôn nét liền</summary>
+    public bool? DashOverride { get; set; }
+
+    public Solid3DEdgeStyle Clone() => new()
+    {
+        ColorHex = ColorHex,
+        Thickness = Thickness,
+        DashOverride = DashOverride
+    };
+}
+
 public sealed class Solid3DElement : BoardElement
 {
     public Solid3DKind SolidKind { get; set; } = Solid3DKind.PyramidSquareRegular;
@@ -226,6 +241,7 @@ public sealed class Solid3DElement : BoardElement
     public double StrokeThickness { get; set; } = 2.6;
     public double Opacity { get; set; } = 1.0;
     public bool ShowLabels { get; set; } = true;
+    public Dictionary<string, Solid3DEdgeStyle> EdgeStyles { get; set; } = new();
 
     public override BoardElement Clone(bool newId = false) => new Solid3DElement
     {
@@ -245,6 +261,7 @@ public sealed class Solid3DElement : BoardElement
         FillColorHex = FillColorHex,
         StrokeThickness = StrokeThickness,
         Opacity = Opacity,
-        ShowLabels = ShowLabels
+        ShowLabels = ShowLabels,
+        EdgeStyles = EdgeStyles.ToDictionary(kv => kv.Key, kv => kv.Value.Clone())
     };
 }

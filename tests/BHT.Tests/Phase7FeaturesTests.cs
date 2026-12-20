@@ -32,9 +32,10 @@ public sealed class Phase7FeaturesTests
     public void PhysicsDiagramBuilder_BuildsScaledCircuitAndLens()
     {
         var circuit = PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.CircuitComplete, 200, 200, scale: 1.5);
-        Assert.True(circuit.Count >= 5);
-        var mainLoop = Assert.IsType<ShapeElement>(circuit[0]);
-        Assert.Equal(480.0, mainLoop.Width, 1);
+        Assert.True(circuit.Count >= 10);
+        var topLeftWire = Assert.IsType<ShapeElement>(circuit[0]);
+        Assert.Equal(216.0, topLeftWire.Width, 1);
+        Assert.Contains(circuit, e => e is ShapeElement s && s.ShapeKind == ShapeKind.Rectangle && Math.Abs(s.Width - 144.0) < 1.0);
 
         var lens = PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.ConvergingLens, 300, 300, scale: 1.0);
         Assert.Contains(lens, e => e is ShapeElement s && s.ShapeKind == ShapeKind.Arrow);
@@ -124,7 +125,23 @@ public sealed class Phase7FeaturesTests
         var sp3d = Assert.IsType<Solid3DElement>(Assert.Single(sphere.DrawnElements));
         Assert.Equal(Solid3DKind.Sphere, sp3d.SolidKind);
 
-        // 3. Render across arbitrary 3D Yaw/Pitch angles without error
+        // 3. Per-edge customization & baking into independent editable ShapeElements
+        var customPyr = new Solid3DElement
+        {
+            SolidKind = Solid3DKind.PyramidSquareRegular,
+            X = 10,
+            Y = 10,
+            Width = 300,
+            Height = 260,
+            EdgeStyles =
+            {
+                ["SA"] = new Solid3DEdgeStyle { ColorHex = "#FFDC2626", Thickness = 4.5, DashOverride = true }
+            }
+        };
+        var baked = BHT.DrawingTools.Solid3DRenderer.BakeToElements(customPyr);
+        Assert.Contains(baked, e => e is ShapeElement sh && sh.StrokeColorHex == "#FFDC2626" && sh.StrokeThickness == 4.5 && sh.IsDashed);
+
+        // Render across arbitrary 3D Yaw/Pitch angles without error
         var dv = new System.Windows.Media.DrawingVisual();
         using var dc = dv.RenderOpen();
         foreach (var kind in Enum.GetValues<Solid3DKind>())
@@ -135,13 +152,25 @@ public sealed class Phase7FeaturesTests
     }
 
     [Fact]
-    public void PhysicsDiagramBuilder_DivergingLensUsesInwardVWingsNotConvergingArrows()
+    public void PhysicsDiagramBuilder_DivergingLensHasNoArrowsAndMetersAreCentered()
     {
-        var items = PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, 100, 100, 1.0);
-        var shapes = items.OfType<ShapeElement>().ToList();
-        // 1 optical axis (DashedLine) + 1 vertical lens line + 4 V-wing lines = 6 shapes, ZERO Arrow shapes!
+        var lensItems = PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, 100, 100, 1.0);
+        var shapes = lensItems.OfType<ShapeElement>().ToList();
         Assert.DoesNotContain(shapes, s => s.ShapeKind == ShapeKind.Arrow);
-        Assert.Equal(5, shapes.Count(s => s.ShapeKind == ShapeKind.Line));
+        Assert.Equal(2, shapes.Count(s => s.ShapeKind == ShapeKind.Curve));
+
+        // Ammeter & Voltmeter letters must share exact concentric bounds with the circle
+        foreach (var kind in new[] { PhysicsSymbolKind.Ammeter, PhysicsSymbolKind.Voltmeter })
+        {
+            var items = PhysicsDiagramBuilder.BuildPhysicsSymbol(kind, 50, 50, 1.2);
+            var circle = Assert.Single(items.OfType<ShapeElement>(), s => s.ShapeKind == ShapeKind.Circle);
+            var label = Assert.Single(items.OfType<TextElement>());
+            Assert.Equal(circle.X, label.X, 4);
+            Assert.Equal(circle.Y, label.Y, 4);
+            Assert.Equal(circle.Width, label.Width, 4);
+            Assert.Equal(circle.Height, label.Height, 4);
+            Assert.Equal("Center", label.Alignment);
+        }
     }
 
     [Fact]

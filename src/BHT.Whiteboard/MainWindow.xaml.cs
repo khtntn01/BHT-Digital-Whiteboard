@@ -130,6 +130,18 @@ public partial class MainWindow : Window
                 _autoSaveService.ClearRecoveryFiles();
             }
         }
+
+        _ = CheckGitHubUpdateQuietlyAsync();
+    }
+
+    private async Task CheckGitHubUpdateQuietlyAsync()
+    {
+        var info = await GitHubUpdateService.CheckForUpdateAsync();
+        if (info != null && info.IsNewerThanCurrent)
+        {
+            TxtSaveStatus.Text = $"🔔 Có phiên bản mới {info.TagName} trên GitHub (Mở ☕ Mời Cafe để cập nhật)";
+            BtnCoffeeAbout.Content = $"☕ Mời Cafe • Mới {info.TagName}";
+        }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -252,6 +264,8 @@ public partial class MainWindow : Window
         PopulateMiniSwatches(SelStrokeColors, strokePalette, ApplySelectedStrokeColor);
         if (Sel3DColors != null)
             PopulateMiniSwatches(Sel3DColors, strokePalette, ApplySelected3DColor);
+        if (Sel3DEdgeColors != null)
+            PopulateMiniSwatches(Sel3DEdgeColors, strokePalette, ApplySelected3DEdgeColor);
     }
 
     private static void PopulateMiniSwatches(Panel host, string[] palette, Action<string> onPick)
@@ -819,6 +833,28 @@ public partial class MainWindow : Window
                 TxtSel3DPitchVal.Text = $"{Math.Round(s3d.PitchDegrees)}°";
                 ChkSel3DLabels.IsChecked = s3d.ShowLabels;
                 SldSel3DThickness.Value = Math.Clamp(s3d.StrokeThickness, 1, 10);
+
+                string? prevEdge = (CmbSel3DEdge.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+                CmbSel3DEdge.Items.Clear();
+                foreach (var (eKey, eName) in Solid3DRenderer.GetEdgeDefinitions(s3d.SolidKind))
+                    CmbSel3DEdge.Items.Add(new ComboBoxItem { Content = eName, Tag = eKey });
+                int targetIdx = 0;
+                if (!string.IsNullOrEmpty(prevEdge))
+                {
+                    for (int i = 0; i < CmbSel3DEdge.Items.Count; i++)
+                    {
+                        if (string.Equals(((ComboBoxItem)CmbSel3DEdge.Items[i]).Tag?.ToString(), prevEdge, StringComparison.Ordinal))
+                        {
+                            targetIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (CmbSel3DEdge.Items.Count > 0)
+                {
+                    CmbSel3DEdge.SelectedIndex = targetIdx;
+                    SyncSelected3DEdgeControls(s3d);
+                }
             }
 
             if (selElements.OfType<ShapeElement>().FirstOrDefault() is ShapeElement sh)
@@ -929,6 +965,116 @@ public partial class MainWindow : Window
             s3d.StrokeColorHex = hex;
         InkSurface.RefreshElements();
         MarkDirty();
+    }
+
+    private string? GetSelected3DEdgeKey() => (CmbSel3DEdge?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+
+    private void SyncSelected3DEdgeControls(Solid3DElement s3d)
+    {
+        string? edgeKey = GetSelected3DEdgeKey();
+        if (string.IsNullOrEmpty(edgeKey)) return;
+
+        s3d.EdgeStyles.TryGetValue(edgeKey, out var style);
+        SldSel3DEdgeThickness.Value = Math.Clamp(style?.Thickness ?? s3d.StrokeThickness, 1, 10);
+        string dashTag = style?.DashOverride switch
+        {
+            false => "Solid",
+            true => "Dashed",
+            _ => "Auto"
+        };
+        foreach (ComboBoxItem item in CmbSel3DEdgeDash.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), dashTag, StringComparison.Ordinal))
+            {
+                CmbSel3DEdgeDash.SelectedItem = item;
+                break;
+            }
+        }
+    }
+
+    private void CmbSel3DEdge_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (ActivePage.Elements.OfType<Solid3DElement>().FirstOrDefault(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)) is Solid3DElement s3d)
+        {
+            _isUpdatingInspector = true;
+            try { SyncSelected3DEdgeControls(s3d); }
+            finally { _isUpdatingInspector = false; }
+        }
+    }
+
+    private void ApplySelected3DEdgeColor(string hex)
+    {
+        string? edgeKey = GetSelected3DEdgeKey();
+        if (string.IsNullOrEmpty(edgeKey) || _canvasController == null || !_canvasController.Selection.HasSelection) return;
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(e => _canvasController.Selection.SelectedElementIds.Contains(e.Id)))
+        {
+            if (!s3d.EdgeStyles.TryGetValue(edgeKey, out var st))
+            {
+                st = new Solid3DEdgeStyle();
+                s3d.EdgeStyles[edgeKey] = st;
+            }
+            st.ColorHex = hex;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã đổi màu thành phần {edgeKey}";
+    }
+
+    private void Sel3DEdgeProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        string? edgeKey = GetSelected3DEdgeKey();
+        if (string.IsNullOrEmpty(edgeKey)) return;
+
+        string dashTag = (CmbSel3DEdgeDash.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Auto";
+        bool? dashOverride = dashTag switch
+        {
+            "Solid" => false,
+            "Dashed" => true,
+            _ => null
+        };
+        double thick = Math.Round(SldSel3DEdgeThickness.Value, 1);
+
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            if (!s3d.EdgeStyles.TryGetValue(edgeKey, out var st))
+            {
+                st = new Solid3DEdgeStyle();
+                s3d.EdgeStyles[edgeKey] = st;
+            }
+            st.DashOverride = dashOverride;
+            st.Thickness = thick;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnBakeSolid3D_Click(object sender, RoutedEventArgs e)
+    {
+        if (_canvasController == null || !_canvasController.Selection.HasSelection) return;
+        var targets = ActivePage.Elements.OfType<Solid3DElement>()
+            .Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id))
+            .ToList();
+        if (targets.Count == 0) return;
+
+        var cmds = new List<IUndoableCommand>
+        {
+            new RemoveElementsCommand(ActivePage, targets)
+        };
+        foreach (var s3d in targets)
+        {
+            var baked = Solid3DRenderer.BakeToElements(s3d);
+            foreach (var bEl in baked)
+                cmds.Add(new AddElementCommand(ActivePage, bEl, "Tách cạnh rời"));
+        }
+
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand("Tách khối 3D thành từng cạnh rời", cmds));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        UpdateSelectionSizeReadout();
+        MarkDirty();
+        TxtSaveStatus.Text = "● Đã tách khối 3D thành từng cạnh/nhãn độc lập";
     }
 
     private void Sel3DProp_Changed(object sender, RoutedEventArgs e)

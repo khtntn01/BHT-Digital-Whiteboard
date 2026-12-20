@@ -1,6 +1,7 @@
 param(
-    [string]$Version = "1.1.0",
-    [string]$CommitMessage = "Release BHT Digital Whiteboard"
+    [string]$Version = "1.2.0",
+    [string]$CommitMessage = "Release BHT Digital Whiteboard",
+    [string]$RepoUrl = "https://github.com/khtntn01/BHT-Digital-Whiteboard.git"
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,7 +13,7 @@ if ($LASTEXITCODE -ne 0) { throw "Unit tests failed!" }
 
 Write-Host "=== 2. Building Portable & Setup EXE in dist/ ===" -ForegroundColor Cyan
 Get-Process -Name "BHTDigitalWhiteboard", "BHT_Digital_Whiteboard_Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
-Remove-Item -Recurse -Force "dist\BHT_Digital_Whiteboard_Portable", "installer\out", "installer\stage" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "dist\BHT_Digital_Whiteboard_Portable", "installer\out", "installer\stage", "src\BHT.Whiteboard\obj" -ErrorAction SilentlyContinue
 Remove-Item -Force "dist\BHT_Digital_Whiteboard_Portable.zip", "dist\BHT_Digital_Whiteboard_Setup.exe", "installer\payload.zip" -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "dist\BHT_Digital_Whiteboard_Portable\samples" | Out-Null
 
@@ -47,20 +48,21 @@ Remove-Item -Force "installer\payload.zip" -ErrorAction SilentlyContinue
 Write-Host "=== 3. Git Commit, Tag & Push to GitHub ===" -ForegroundColor Cyan
 $remote = git remote get-url origin 2>$null
 if (-not $remote) {
-    Write-Warning "Chua cau hinh Git remote 'origin'. Hay chay: git remote add origin https://github.com/<USER>/<REPO>.git"
-    exit 0
+    git remote add origin $RepoUrl
+} elseif ($remote -ne $RepoUrl) {
+    git remote set-url origin $RepoUrl
 }
 
 git add -A
 git commit -m "$CommitMessage (v$Version)" 2>$null
 $tag = "v$Version"
 git tag -f $tag
-git push origin HEAD
+git push origin main
 git push -f origin $tag
 
 if (Get-Command gh -ErrorAction SilentlyContinue) {
     Write-Host "=== 4. Uploading Release Assets via GitHub CLI ===" -ForegroundColor Cyan
     gh release create $tag "dist\BHT_Digital_Whiteboard_Setup.exe" "dist\BHT_Digital_Whiteboard_Portable.zip" --title "BHT Digital Whiteboard $tag" --notes "$CommitMessage"
 } else {
-    Write-Host "Da day tag $tag len GitHub. GitHub Actions (.github/workflows/release.yml) se tu dong tao ban Release kem file Setup & Portable!" -ForegroundColor Green
+    Write-Host "Da day branch main va tag $tag len $RepoUrl. GitHub Actions (.github/workflows/release.yml) se tu dong tao ban Release kem file Setup & Portable!" -ForegroundColor Green
 }
