@@ -200,7 +200,33 @@ public sealed class TeachingAssistantService
         BoardDocument doc,
         double spawnX,
         double spawnY,
-        string colorHex = "#FF1D4ED8")
+        string colorHex = "#FF1D4ED8",
+        CloudAiConfig? cloudConfig = null)
+    {
+        if (CloudAiDiagramClient.HasUsableKey(cloudConfig))
+        {
+            try
+            {
+                string prompt = string.IsNullOrWhiteSpace(userPrompt)
+                    ? "Phân tích hình ảnh bài toán này và vẽ chính xác hình đúng với đề bài (không tự ý thêm nội dung không có trong đề)."
+                    : userPrompt.Trim();
+                var cloudRes = await CloudAiDiagramClient.GenerateOrEditAsync(prompt, image, null, spawnX, spawnY, cloudConfig!);
+                if (cloudRes.HasValue && cloudRes.Value.Elements.Count > 0)
+                    return new AiPromptResponse(cloudRes.Value.Summary, cloudRes.Value.Elements, "AI Cloud vẽ từ ảnh");
+            }
+            catch (Exception ex)
+            {
+                // Fall back to local OCR + strict parser if cloud call fails, noting error cleanly
+                var fallback = await AnalyzeImageLocallyAsync(image, userPrompt, doc, spawnX, spawnY, colorHex);
+                return new AiPromptResponse($"⚠ Lỗi API ({ex.Message}) — chuyển sang xử lý cục bộ:\n\n{fallback.AnswerText}", fallback.DrawnElements, fallback.ActionSummary);
+            }
+        }
+
+        return await AnalyzeImageLocallyAsync(image, userPrompt, doc, spawnX, spawnY, colorHex);
+    }
+
+    private async Task<AiPromptResponse> AnalyzeImageLocallyAsync(
+        BitmapSource image, string? userPrompt, BoardDocument doc, double spawnX, double spawnY, string colorHex)
     {
         var imgRes = await _imageAnalyzer.AnalyzeAsync(image);
         string combined = string.Join(" ", new[] { userPrompt?.Trim(), imgRes.ExtractedText, imgRes.ShapeHint }
@@ -209,12 +235,12 @@ public sealed class TeachingAssistantService
         if (string.IsNullOrWhiteSpace(combined))
         {
             return new AiPromptResponse(
-                "🖼 Không đọc được chữ rõ nét từ ảnh chụp và chưa nhận ra mẫu hình đặc trưng. Thầy/Cô có thể gõ thêm vài từ khóa mô tả (ví dụ: \"Hình chóp S.ABCD\", \"Tam giác vuông ABC\", \"Mạch điện song song\") rồi gửi lại.",
+                "🖼 Không đọc được chữ rõ nét từ ảnh chụp và chưa nhận ra mẫu hình đặc trưng. Thầy/Cô có thể nhập thêm từ khóa hoặc cấu hình Google/OpenAI API Key trong menu ☕ Mời Cafe để nhận diện ảnh chính xác.",
                 new List<BoardElement>(),
                 "Phân tích ảnh chưa đủ dữ liệu");
         }
 
-        var response = await AskAiAndDrawAsync(combined, doc, spawnX, spawnY, colorHex);
+        var response = await AskAiAndDrawAsync(combined, doc, spawnX, spawnY, colorHex, null);
         string ocrPreview = string.IsNullOrWhiteSpace(imgRes.ExtractedText)
             ? "(Nhận dạng theo cấu trúc hình ảnh)"
             : $"📄 Nội dung đọc từ ảnh:\n\"{imgRes.ExtractedText}\"";
@@ -226,173 +252,351 @@ public sealed class TeachingAssistantService
     }
 
     /// <summary>
-    /// Interactive AI assistant for teacher prompts: answers questions, solves equations,
-    /// AND draws requested 3D solid geometry, 2D plane geometry, function graphs (y = f(x)), or Physics diagrams.
+    /// Interactive AI assistant: draws strictly what the user requests (never adding unrequested captions/elements),
+    /// using Cloud AI (Google Gemini / OpenAI latest models) when API key is configured, or strict local parser offline.
     /// </summary>
     public async Task<AiPromptResponse> AskAiAndDrawAsync(
         string prompt,
         BoardDocument doc,
         double spawnX,
         double spawnY,
-        string colorHex = "#FF1D4ED8")
+        string colorHex = "#FF1D4ED8",
+        CloudAiConfig? cloudConfig = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
-            return new AiPromptResponse("Vui lòng nhập hoặc dán đề bài / ảnh chụp (ví dụ: \"Cho hình chóp S.ABCD\", \"Tam giác ABC vuông tại A, đường cao AH\", \"Vẽ đồ thị y = x^2\", \"Vẽ mạch điện song song\").", new List<BoardElement>(), "Trống");
+            return new AiPromptResponse("Vui lòng nhập hoặc dán đề bài / ảnh chụp (ví dụ: \"Cho hình chóp S.ABCD\", \"Tam giác ABC vuông tại A, đường cao AH\", \"Vẽ đồ thị y = x^2\").", new List<BoardElement>(), "Trống");
 
         string trimmed = prompt.Trim();
         string lower = trimmed.ToLowerInvariant();
         var drawn = new List<BoardElement>();
 
+        if (CloudAiDiagramClient.HasUsableKey(cloudConfig))
+        {
+            try
+            {
+                var cloudRes = await CloudAiDiagramClient.GenerateOrEditAsync(trimmed, null, null, spawnX, spawnY, cloudConfig!);
+                if (cloudRes.HasValue && (cloudRes.Value.Elements.Count > 0 || !string.IsNullOrWhiteSpace(cloudRes.Value.Summary)))
+                    return new AiPromptResponse(cloudRes.Value.Summary, cloudRes.Value.Elements, "AI Cloud vẽ hình");
+            }
+            catch (Exception ex)
+            {
+                // Fall back cleanly to strict local parser
+                var localFallback = await AskAiLocallyAsync(trimmed, lower, doc, spawnX, spawnY, colorHex, drawn);
+                return new AiPromptResponse($"⚠ Lỗi API ({ex.Message}) — dùng bộ vẽ cục bộ:\n\n{localFallback.AnswerText}", localFallback.DrawnElements, localFallback.ActionSummary);
+            }
+        }
+
+        return await AskAiLocallyAsync(trimmed, lower, doc, spawnX, spawnY, colorHex, drawn);
+    }
+
+    /// <summary>
+    /// Applies follow-up user edits ("đổi tên A thành M", "tô đỏ cạnh SA", "nét đứt cạnh SB", "ẩn điểm O", "xoay 45 độ")
+    /// to the previously AI-drawn elements on the board.
+    /// </summary>
+    public async Task<AiPromptResponse> EditAiDrawnElementsAsync(
+        string editPrompt,
+        IReadOnlyList<BoardElement> currentElements,
+        double spawnX,
+        double spawnY,
+        CloudAiConfig? cloudConfig = null)
+    {
+        if (string.IsNullOrWhiteSpace(editPrompt) || currentElements.Count == 0)
+            return new AiPromptResponse("Chưa có hình vừa vẽ hoặc yêu cầu chỉnh sửa đang trống.", new List<BoardElement>(), "Không đổi");
+
+        string trimmed = editPrompt.Trim();
+        string lower = trimmed.ToLowerInvariant();
+
+        if (CloudAiDiagramClient.HasUsableKey(cloudConfig))
+        {
+            try
+            {
+                var cloudRes = await CloudAiDiagramClient.GenerateOrEditAsync(trimmed, null, currentElements, spawnX, spawnY, cloudConfig!);
+                if (cloudRes.HasValue && cloudRes.Value.Elements.Count > 0)
+                    return new AiPromptResponse(cloudRes.Value.Summary, cloudRes.Value.Elements, "AI Cloud chỉnh sửa hình");
+            }
+            catch
+            {
+                // Continue with deterministic local editor
+            }
+        }
+
+        var updated = currentElements.Select(e => e.Clone(newId: false)).ToList();
+        var changes = new List<string>();
+
+        // 1. Rename points/labels: "đổi tên X thành Y" or "đổi X thành Y"
+        foreach (Match m in Regex.Matches(trimmed, @"(?:đổi\s+tên|đổi)\s+([A-Za-z0-9'Δ]+)\s+thành\s+([A-Za-z0-9'Δ]+)", RegexOptions.IgnoreCase))
+        {
+            string from = m.Groups[1].Value.Trim();
+            string to = m.Groups[2].Value.Trim();
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                s3d.LabelOverrides[from] = to;
+                changes.Add($"đổi {from} → {to}");
+            }
+            foreach (var te in updated.OfType<TextElement>().Where(t => string.Equals(t.Text.Trim(), from, StringComparison.OrdinalIgnoreCase)))
+            {
+                te.Text = to;
+                changes.Add($"đổi {from} → {to}");
+            }
+        }
+
+        // 2. Hide/Show labels: "ẩn O", "bỏ điểm O", "hiện O"
+        foreach (Match m in Regex.Matches(trimmed, @"(?:ẩn|bỏ)(?:\s+điểm|\s+tên)?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
+        {
+            string key = m.Groups[1].Value.Trim();
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                s3d.HiddenLabels.Add(key);
+                changes.Add($"ẩn {key}");
+            }
+            updated.RemoveAll(e => e is TextElement te && string.Equals(te.Text.Trim(), key, StringComparison.OrdinalIgnoreCase));
+        }
+        foreach (Match m in Regex.Matches(trimmed, @"hiện(?:\s+lại)?(?:\s+điểm|\s+tên)?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
+        {
+            string key = m.Groups[1].Value.Trim();
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                s3d.HiddenLabels.Remove(key);
+                changes.Add($"hiện {key}");
+            }
+        }
+
+        // 3. Edge color / dashed / solid: "tô đỏ cạnh SA", "màu xanh cạnh AB", "nét đứt cạnh SB", "nét liền cạnh AD"
+        string? parsedColor = ParseColorKeyword(lower);
+        bool? parsedDash = lower.Contains("nét đứt") ? true : (lower.Contains("nét liền") ? false : null);
+        var edgeMatch = Regex.Match(trimmed, @"(?:cạnh|đoạn|đường)\s+([A-Z]'?[A-Z]'?)", RegexOptions.IgnoreCase);
+        if (edgeMatch.Success && (parsedColor != null || parsedDash.HasValue))
+        {
+            string edgeKey = edgeMatch.Groups[1].Value.ToUpperInvariant();
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                if (!s3d.EdgeStyles.TryGetValue(edgeKey, out var st))
+                {
+                    st = new Solid3DEdgeStyle();
+                    s3d.EdgeStyles[edgeKey] = st;
+                }
+                if (parsedColor != null) st.ColorHex = parsedColor;
+                if (parsedDash.HasValue) st.DashOverride = parsedDash;
+                changes.Add($"cập nhật cạnh {edgeKey}");
+            }
+        }
+        else if (parsedColor != null && updated.OfType<Solid3DElement>().Any())
+        {
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+                s3d.StrokeColorHex = parsedColor;
+            changes.Add("đổi màu hình");
+        }
+
+        // 4. Rotate 3D: "xoay trái/phải N", "nghiêng lên/xuống N"
+        var rotMatch = Regex.Match(lower, @"(xoay|nghiêng|yaw|pitch)\s*(trái|phải|lên|xuống)?\s*(-?\d{1,3})");
+        if (rotMatch.Success && double.TryParse(rotMatch.Groups[3].Value, out double deg))
+        {
+            string dir = rotMatch.Groups[2].Value;
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                if (rotMatch.Groups[1].Value is "nghiêng" or "pitch" || dir is "lên" or "xuống")
+                    s3d.PitchDegrees = Math.Clamp(s3d.PitchDegrees + (dir == "xuống" ? -deg : deg), -75, 75);
+                else
+                    s3d.YawDegrees += (dir == "trái" ? -deg : deg);
+                changes.Add($"xoay hình 3D {deg}°");
+            }
+        }
+
+        if (changes.Count == 0)
+            return new AiPromptResponse("Không nhận ra thao tác chỉnh sửa cụ thể (ví dụ hợp lệ: \"đổi tên A thành M\", \"ẩn điểm O\", \"tô đỏ cạnh SA\", \"nét đứt cạnh SB\", \"xoay phải 30\").", updated, "Chưa đổi");
+
+        return new AiPromptResponse($"🔧 Đã chỉnh sửa hình: {string.Join(", ", changes.Distinct())}.", updated, "Chỉnh sửa hình AI");
+    }
+
+    private static string? ParseColorKeyword(string lower)
+    {
+        if (lower.Contains("đỏ") || lower.Contains("red")) return "#FFDC2626";
+        if (lower.Contains("xanh dương") || lower.Contains("xanh lam") || lower.Contains("blue")) return "#FF1D4ED8";
+        if (lower.Contains("xanh lá") || lower.Contains("green")) return "#FF059669";
+        if (lower.Contains("vàng") || lower.Contains("cam")) return "#FFD97706";
+        if (lower.Contains("tím") || lower.Contains("purple")) return "#FF7C3AED";
+        if (lower.Contains("đen") || lower.Contains("black")) return "#FF111827";
+        return null;
+    }
+
+    private async Task<AiPromptResponse> AskAiLocallyAsync(
+        string trimmed, string lower, BoardDocument doc, double spawnX, double spawnY, string colorHex, List<BoardElement> drawn)
+    {
         // 1. Function Graph Request: "vẽ đồ thị y = ..." or contains "y =" / "đồ thị"
         if (lower.Contains("đồ thị") || Regex.IsMatch(lower, @"y\s*=\s*[0-9x\-\+\*/\^\(\)\.a-z]+"))
         {
             var eqMatch = Regex.Match(trimmed, @"y\s*=\s*[^\n,;]+", RegexOptions.IgnoreCase);
             string eq = eqMatch.Success ? eqMatch.Value.Trim() : "y = x^2";
             drawn.AddRange(FunctionGraphBuilder.BuildGraphElements(eq, spawnX, spawnY, 460, 380, 6.0, colorHex, 3.0));
-            return new AiPromptResponse(
-                $"📈 Đã vẽ đồ thị hàm số **{eq}** trên hệ trục tọa độ Oxy.",
-                drawn,
-                $"Vẽ đồ thị {eq}");
+            return new AiPromptResponse($"📈 Đã vẽ đồ thị {eq}.", drawn, $"Vẽ đồ thị {eq}");
         }
 
-        // 2. 3D Solid Geometry (Hình học không gian) - matches full exercise statements too!
-        if (lower.Contains("hình chóp") || lower.Contains("s.abcd") || lower.Contains("tứ diện") || lower.Contains("s.abc"))
+        // 2. 3D Solid Geometry - strictly matches user vertices & requested altitude/center
+        if (lower.Contains("hình chóp") || lower.Contains("tứ diện") || Regex.IsMatch(trimmed, @"\b[A-Z]\.[A-Z]{3,4}\b"))
         {
-            bool isTri = lower.Contains("tam giác") || lower.Contains("tứ diện") || (lower.Contains("s.abc") && !lower.Contains("s.abcd"));
-            bool saPerp = lower.Contains("sa vuông") || lower.Contains("sa ⊥") || lower.Contains("sa perpendicular");
+            var m4 = Regex.Match(trimmed, @"\b([A-Z])\.([A-Z])([A-Z])([A-Z])([A-Z])\b");
+            var m3 = Regex.Match(trimmed, @"\b([A-Z])\.([A-Z])([A-Z])([A-Z])\b");
+            bool isTri = lower.Contains("tam giác") || lower.Contains("tứ diện") || (m3.Success && !m4.Success);
+            bool saPerp = lower.Contains("sa vuông") || lower.Contains("sa ⊥") || lower.Contains("sa perpendicular")
+                || (m4.Success && lower.Contains($"{m4.Groups[1].Value.ToLowerInvariant()}{m4.Groups[2].Value.ToLowerInvariant()} vuông"));
             var kind = isTri
                 ? DiagramKind.PyramidTriangleRegular
                 : (saPerp ? DiagramKind.PyramidSquarePerpEdge : DiagramKind.PyramidSquareRegular);
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(kind, spawnX, spawnY, 1.0, colorHex));
-            string desc = isTri
-                ? "Hình chóp tam giác / Tứ diện S.ABC (nét khuất AC, trọng tâm G, đường cao SG vuông góc đáy)"
-                : (saPerp ? "Hình chóp S.ABCD có SA ⊥ (ABCD) (đầy đủ nét khuất SA, AD, AB & ký hiệu góc vuông)"
-                          : "Hình chóp tứ giác đều S.ABCD (đầy đủ nét khuất, tâm O & đường cao SO ⊥ đáy)");
-            return new AiPromptResponse($"📐 Đã phân tích đề và vẽ chuẩn hình không gian: **{desc}**.", drawn, "Vẽ hình chóp 3D");
+
+            var items = GeometryAndPhysicsDiagramBuilder.Build(kind, spawnX, spawnY, 1.0, colorHex);
+            if (items[0] is Solid3DElement s3d)
+            {
+                if (m4.Success)
+                {
+                    s3d.LabelOverrides["S"] = m4.Groups[1].Value;
+                    s3d.LabelOverrides["A"] = m4.Groups[2].Value;
+                    s3d.LabelOverrides["B"] = m4.Groups[3].Value;
+                    s3d.LabelOverrides["C"] = m4.Groups[4].Value;
+                    s3d.LabelOverrides["D"] = m4.Groups[5].Value;
+                }
+                else if (m3.Success)
+                {
+                    s3d.LabelOverrides["S"] = m3.Groups[1].Value;
+                    s3d.LabelOverrides["A"] = m3.Groups[2].Value;
+                    s3d.LabelOverrides["B"] = m3.Groups[3].Value;
+                    s3d.LabelOverrides["C"] = m3.Groups[4].Value;
+                }
+
+                // Strictly only show O / G if user asked for đều, tâm, đường cao, SO, SG
+                bool wantsCenter = lower.Contains("đều") || lower.Contains("tâm") || lower.Contains("đường cao")
+                    || Regex.IsMatch(lower, @"\b(so|sg)\b");
+                if (!wantsCenter)
+                {
+                    s3d.HiddenLabels.Add("O");
+                    s3d.HiddenLabels.Add("G");
+                }
+            }
+            drawn.AddRange(items);
+            return new AiPromptResponse("📐 Đã vẽ hình chóp theo yêu cầu.", drawn, "Vẽ hình chóp 3D");
         }
         if (lower.Contains("hình nón") || lower.Contains("mặt nón"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cone, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🔺 Đã vẽ **Hình nón** (đỉnh S, tâm O, bán kính đáy r, đường cao h, đường sinh l với cung khuất nét đứt).", drawn, "Vẽ hình nón 3D");
+            return new AiPromptResponse("🔺 Đã vẽ hình nón theo yêu cầu.", drawn, "Vẽ hình nón 3D");
         }
         if (lower.Contains("hình trụ") || lower.Contains("mặt trụ"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cylinder, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🛢 Đã vẽ **Hình trụ** (hai đáy elip chuẩn phối cảnh, cung khuất nét đứt, trục OO', chiều cao h, bán kính r).", drawn, "Vẽ hình trụ 3D");
+            return new AiPromptResponse("🛢 Đã vẽ hình trụ theo yêu cầu.", drawn, "Vẽ hình trụ 3D");
         }
         if (lower.Contains("hình cầu") || lower.Contains("mặt cầu"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Sphere, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🌐 Đã vẽ **Hình cầu / Mặt cầu** (tâm O, bán kính R, đường tròn lớn nét liền + nét đứt chuẩn 3D).", drawn, "Vẽ hình cầu 3D");
+            return new AiPromptResponse("🌐 Đã vẽ hình cầu / mặt cầu theo yêu cầu.", drawn, "Vẽ hình cầu 3D");
         }
         if (lower.Contains("lăng trụ"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.TriangularPrism, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🔷 Đã vẽ **Hình lăng trụ đứng tam giác ABC.A'B'C'** (có cạnh khuất AC nét đứt).", drawn, "Vẽ lăng trụ 3D");
+            return new AiPromptResponse("🔷 Đã vẽ hình lăng trụ đứng tam giác.", drawn, "Vẽ lăng trụ 3D");
         }
         if (lower.Contains("lập phương") || lower.Contains("hình hộp"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cuboid, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🧊 Đã vẽ **Hình lập phương / Hình hộp chữ nhật ABCD.A'B'C'D'** (các cạnh khuất tại A vẽ nét đứt).", drawn, "Vẽ hình hộp 3D");
+            return new AiPromptResponse("🧊 Đã vẽ hình hộp / lập phương theo yêu cầu.", drawn, "Vẽ hình hộp 3D");
         }
 
-        // 3. 2D Plane Geometry Problems (Hình học phẳng kèm ký hiệu & đường phụ)
+        // 3. 2D Plane Geometry Problems
         if (lower.Contains("tam giác") && (lower.Contains("vuông") || lower.Contains("đường cao")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.RightTriangleAltitude, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ **ΔABC vuông tại A kèm đường cao AH** (ký hiệu vuông góc chuẩn tại A và H).", drawn, "Vẽ tam giác vuông & đường cao");
+            return new AiPromptResponse("📐 Đã vẽ ΔABC vuông tại A.", drawn, "Vẽ tam giác vuông & đường cao");
         }
         if (lower.Contains("tam giác cân") || lower.Contains("tam giác đều"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.IsoscelesTriangle, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ **ΔABC cân/đều kèm đường cao AH**.", drawn, "Vẽ tam giác cân/đều");
+            return new AiPromptResponse("📐 Đã vẽ ΔABC theo yêu cầu.", drawn, "Vẽ tam giác cân/đều");
         }
         if (lower.Contains("hình thang"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Trapezoid, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ **Hình thang ABCD** (đáy nhỏ AB // đáy lớn CD, đường cao AH).", drawn, "Vẽ hình thang");
+            return new AiPromptResponse("📐 Đã vẽ hình thang ABCD.", drawn, "Vẽ hình thang");
         }
         if (lower.Contains("hình bình hành"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Parallelogram, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ **Hình bình hành ABCD** kèm hai đường chéo AC, BD cắt nhau tại O.", drawn, "Vẽ hình bình hành");
+            return new AiPromptResponse("📐 Đã vẽ hình bình hành ABCD.", drawn, "Vẽ hình bình hành");
         }
         if (lower.Contains("hình thoi"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Rhombus, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("💎 Đã vẽ **Hình thoi ABCD** kèm hai đường chéo vuông góc tại O.", drawn, "Vẽ hình thoi");
+            return new AiPromptResponse("💎 Đã vẽ hình thoi ABCD.", drawn, "Vẽ hình thoi");
         }
         if (lower.Contains("tiếp tuyến"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CircleWithTangents, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⭕ Đã vẽ **Đường tròn (O) và hai tiếp tuyến MA, MB** (kèm bán kính vuông góc tiếp tuyến tại A, B).", drawn, "Vẽ đường tròn & tiếp tuyến");
+            return new AiPromptResponse("⭕ Đã vẽ đường tròn (O) và tiếp tuyến theo yêu cầu.", drawn, "Vẽ đường tròn & tiếp tuyến");
         }
         if (lower.Contains("dây cung") || (lower.Contains("đường tròn") && lower.Contains("khoảng cách")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CircleWithChord, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⭕ Đã vẽ **Đường tròn (O) có dây cung AB và OH ⊥ AB**.", drawn, "Vẽ đường tròn & dây cung");
+            return new AiPromptResponse("⭕ Đã vẽ đường tròn (O) và dây cung AB.", drawn, "Vẽ đường tròn & dây cung");
         }
 
-        // 4. Physics Diagram Requests (Extended)
+        // 4. Physics Diagram Requests
         if (lower.Contains("song song") && (lower.Contains("mạch") || lower.Contains("điện trở") || lower.Contains("r1")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.ParallelCircuit, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⚡ Đã vẽ **Sơ đồ mạch điện mắc song song** (Nguồn, R₁ // R₂, công thức I = I₁ + I₂).", drawn, "Vẽ mạch song song");
+            return new AiPromptResponse("⚡ Đã vẽ sơ đồ mạch điện mắc song song.", drawn, "Vẽ mạch song song");
         }
         if (lower.Contains("nối tiếp") && (lower.Contains("mạch") || lower.Contains("điện trở") || lower.Contains("r1")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.SeriesCircuit, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⚡ Đã vẽ **Sơ đồ mạch điện mắc nối tiếp** (Nguồn, Bóng đèn, Điện trở R).", drawn, "Vẽ mạch nối tiếp");
+            return new AiPromptResponse("⚡ Đã vẽ sơ đồ mạch điện mắc nối tiếp.", drawn, "Vẽ mạch nối tiếp");
         }
         if (lower.Contains("mạch điện") || lower.Contains("điện trở") || lower.Contains("bóng đèn"))
         {
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.CircuitComplete, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("⚡ Đã vẽ sơ đồ mạch điện chuẩn Vật lý THCS (Nguồn pin, Bóng đèn, Điện trở R).", drawn, "Vẽ mạch điện");
+            return new AiPromptResponse("⚡ Đã vẽ sơ đồ mạch điện theo yêu cầu.", drawn, "Vẽ mạch điện");
         }
         if (lower.Contains("đòn bẩy") || lower.Contains("cánh tay đòn"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Lever, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⚖ Đã vẽ **Mô hình Đòn bẩy** (điểm tựa O, hai lực F₁, F₂ và cánh tay đòn d₁, d₂).", drawn, "Vẽ đòn bẩy");
+            return new AiPromptResponse("⚖ Đã vẽ mô hình đòn bẩy.", drawn, "Vẽ đòn bẩy");
         }
         if (lower.Contains("ròng rọc"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Pulley, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⚙ Đã vẽ **Sơ đồ Ròng rọc** nâng vật nặng m (kèm vector P và lực kéo F).", drawn, "Vẽ ròng rọc");
+            return new AiPromptResponse("⚙ Đã vẽ sơ đồ ròng rọc.", drawn, "Vẽ ròng rọc");
         }
         if (lower.Contains("khúc xạ"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LightRefraction, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🔆 Đã vẽ **Sơ đồ Khúc xạ ánh sáng** qua mặt phân cách (tia tới SI, pháp tuyến NN', tia khúc xạ IR, góc i, r).", drawn, "Vẽ khúc xạ ánh sáng");
+            return new AiPromptResponse("🔆 Đã vẽ sơ đồ khúc xạ ánh sáng.", drawn, "Vẽ khúc xạ ánh sáng");
         }
         if (lower.Contains("phản xạ"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LightReflection, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🔆 Đã vẽ **Sơ đồ Phản xạ ánh sáng** (tia tới SI, pháp tuyến NN', tia phản xạ IR, i = i').", drawn, "Vẽ phản xạ ánh sáng");
+            return new AiPromptResponse("🔆 Đã vẽ sơ đồ phản xạ ánh sáng.", drawn, "Vẽ phản xạ ánh sáng");
         }
         if ((lower.Contains("phân kỳ") || lower.Contains("phân kì")) && lower.Contains("thấu kính"))
         {
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("🔍 Đã vẽ sơ đồ Thấu kính phân kỳ (rìa dày hai mặt lõm, không mũi tên) kèm quang tâm O và tiêu điểm F, F'.", drawn, "Vẽ thấu kính phân kỳ");
+            return new AiPromptResponse("🔍 Đã vẽ thấu kính phân kỳ.", drawn, "Vẽ thấu kính phân kỳ");
         }
         if (lower.Contains("vật sáng") || lower.Contains("tạo ảnh") || (lower.Contains("thấu kính") && lower.Contains("ab")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LensObjectImage, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🔍 Đã vẽ **Vật sáng AB qua Thấu kính hội tụ tạo ảnh thật A'B'** (đủ hai tia sáng đặc biệt và tiêu điểm F, F').", drawn, "Vẽ tạo ảnh thấu kính");
+            return new AiPromptResponse("🔍 Đã vẽ sơ đồ tạo ảnh qua thấu kính.", drawn, "Vẽ tạo ảnh thấu kính");
         }
         if (lower.Contains("bình thông nhau") || lower.Contains("áp suất chất lỏng"))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CommunicatingVessels, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("🧪 Đã vẽ **Bình thông nhau** (mặt thoáng chất lỏng cùng độ cao, p = d·h).", drawn, "Vẽ bình thông nhau");
+            return new AiPromptResponse("🧪 Đã vẽ bình thông nhau.", drawn, "Vẽ bình thông nhau");
         }
         if (lower.Contains("thấu kính hội tụ"))
         {
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.ConvergingLens, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("🔍 Đã vẽ sơ đồ Thấu kính hội tụ kèm trục chính và tiêu điểm F, F'.", drawn, "Vẽ thấu kính hội tụ");
+            return new AiPromptResponse("🔍 Đã vẽ thấu kính hội tụ.", drawn, "Vẽ thấu kính hội tụ");
         }
         if (lower.Contains("mặt phẳng nghiêng"))
         {
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.InclinedPlane, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("📐 Đã vẽ mô hình mặt phẳng nghiêng kèm vector trọng lực P.", drawn, "Vẽ mặt phẳng nghiêng");
+            return new AiPromptResponse("📐 Đã vẽ mặt phẳng nghiêng.", drawn, "Vẽ mặt phẳng nghiêng");
         }
 
         // 5. Generic Math Geometry Drawing Request (supports size parsing like "bán kính 120", "300x180", "cạnh 150")

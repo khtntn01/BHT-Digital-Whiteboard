@@ -15,7 +15,17 @@ public enum PhysicsSymbolKind
     ConvergingLens = 7,
     DivergingLens = 8,
     ForceVector = 9,
-    InclinedPlane = 10
+    InclinedPlane = 10,
+    VariableResistor = 11,
+    ClosedSwitch = 12,
+    WireHorizontal = 13,
+    WireVertical = 14,
+    CurrentArrow = 15,
+    PlaneMirror = 16,
+    LightRay = 17,
+    MassBlock = 18,
+    Dynamometer = 19,
+    Fulcrum = 20
 }
 
 public static class PhysicsDiagramBuilder
@@ -248,6 +258,68 @@ public static class PhysicsDiagramBuilder
                 list.Add(new TextElement { X = com.X + 8, Y = com.Y + 48 * s, Width = 36, Height = 28, Text = "P⃗", FontSize = 18, ColorHex = "#FFDC2626", IsBold = true });
                 break;
             }
+
+            case PhysicsSymbolKind.VariableResistor:
+                AddLine(list, new(worldX, worldY + 26 * s), new(worldX + 32 * s, worldY + 26 * s), colorHex, thickness);
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = worldX + 32 * s, Y = worldY + 10 * s, Width = 80 * s, Height = 32 * s, StrokeColorHex = colorHex, FillColorHex = "#FFDBEAFE", StrokeThickness = thickness });
+                AddLine(list, new(worldX + 112 * s, worldY + 26 * s), new(worldX + 144 * s, worldY + 26 * s), colorHex, thickness);
+                // Slider arrow onto resistor body
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = worldX + 72 * s, Y = worldY - 18 * s, Width = 2, Height = 28 * s, ControlPoints = { new(worldX + 72 * s, worldY - 18 * s), new(worldX + 72 * s, worldY + 10 * s) }, StrokeColorHex = "#FFDC2626", StrokeThickness = thickness });
+                list.Add(new TextElement { X = worldX + 32 * s, Y = worldY + 44 * s, Width = 80 * s, Height = 26, Text = "Rb", FontSize = 16, ColorHex = colorHex, IsBold = true, Alignment = "Center" });
+                break;
+
+            case PhysicsSymbolKind.ClosedSwitch:
+            {
+                double dotR = 3.5 * s, cy = worldY + 20 * s;
+                AddLine(list, new(worldX, cy), new(worldX + 120 * s, cy), colorHex, thickness);
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Circle, X = worldX + 36 * s - dotR, Y = cy - dotR, Width = dotR * 2, Height = dotR * 2, StrokeColorHex = colorHex, FillColorHex = colorHex, StrokeThickness = 1.5 });
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Circle, X = worldX + 84 * s - dotR, Y = cy - dotR, Width = dotR * 2, Height = dotR * 2, StrokeColorHex = colorHex, FillColorHex = colorHex, StrokeThickness = 1.5 });
+                list.Add(new TextElement { X = worldX + 36 * s, Y = cy + 6, Width = 48 * s, Height = 26, Text = "K", FontSize = 16, ColorHex = colorHex, IsBold = true, Alignment = "Center" });
+                break;
+            }
+
+            case PhysicsSymbolKind.WireHorizontal:
+                AddLine(list, new(worldX, worldY), new(worldX + 110 * s, worldY), colorHex, thickness);
+                break;
+
+            case PhysicsSymbolKind.WireVertical:
+                AddLine(list, new(worldX, worldY), new(worldX, worldY + 110 * s), colorHex, thickness);
+                break;
+
+            case PhysicsSymbolKind.CurrentArrow:
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = worldX, Y = worldY + 10 * s, Width = 90 * s, Height = 2, ControlPoints = { new(worldX, worldY + 10 * s), new(worldX + 90 * s, worldY + 10 * s) }, StrokeColorHex = "#FFDC2626", StrokeThickness = thickness });
+                list.Add(new TextElement { X = worldX + 32 * s, Y = worldY - 18, Width = 28, Height = 24, Text = "I", FontSize = 16, ColorHex = "#FFDC2626", IsBold = true, Alignment = "Center" });
+                break;
+
+            case PhysicsSymbolKind.PlaneMirror:
+            {
+                double len = 160 * s;
+                AddLine(list, new(worldX, worldY), new(worldX + len, worldY), colorHex, thickness + 0.6);
+                for (double hx = 10 * s; hx <= len - 6 * s; hx += 14 * s)
+                    AddLine(list, new(worldX + hx, worldY), new(worldX + hx - 8 * s, worldY + 10 * s), "#FF64748B", 1.6);
+                break;
+            }
+
+            case PhysicsSymbolKind.LightRay:
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = worldX, Y = worldY, Width = 140 * s, Height = 60 * s, ControlPoints = { new(worldX, worldY), new(worldX + 140 * s, worldY + 60 * s) }, StrokeColorHex = "#FFDC2626", StrokeThickness = thickness });
+                break;
+
+            case PhysicsSymbolKind.MassBlock:
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = worldX, Y = worldY, Width = 64 * s, Height = 44 * s, StrokeColorHex = colorHex, FillColorHex = "#FFDBEAFE", StrokeThickness = thickness });
+                list.Add(new TextElement { X = worldX, Y = worldY, Width = 64 * s, Height = 44 * s, Text = "m", FontSize = 18, ColorHex = colorHex, IsBold = true, Alignment = "Center" });
+                break;
+
+            case PhysicsSymbolKind.Dynamometer:
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = worldX + 12 * s, Y = worldY, Width = 32 * s, Height = 100 * s, StrokeColorHex = colorHex, FillColorHex = "#FFF8FAFC", StrokeThickness = thickness });
+                AddLine(list, new(worldX + 28 * s, worldY + 12 * s), new(worldX + 28 * s, worldY + 68 * s), "#FFDC2626", thickness);
+                AddLine(list, new(worldX + 28 * s, worldY + 100 * s), new(worldX + 28 * s, worldY + 128 * s), colorHex, thickness);
+                list.Add(new TextElement { X = worldX, Y = worldY + 130 * s, Width = 56 * s, Height = 26, Text = "Lực kế", FontSize = 13, ColorHex = colorHex, IsBold = true, Alignment = "Center" });
+                break;
+
+            case PhysicsSymbolKind.Fulcrum:
+                list.Add(new ShapeElement { ShapeKind = ShapeKind.Triangle, X = worldX, Y = worldY, Width = 44 * s, Height = 38 * s, StrokeColorHex = colorHex, FillColorHex = "#FFE2E8F0", StrokeThickness = thickness });
+                list.Add(new TextElement { X = worldX + 8 * s, Y = worldY + 40 * s, Width = 28 * s, Height = 24, Text = "O", FontSize = 15, ColorHex = colorHex, IsBold = true, Alignment = "Center" });
+                break;
         }
 
         return list;

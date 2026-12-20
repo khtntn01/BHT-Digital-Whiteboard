@@ -226,4 +226,115 @@ public sealed class Phase7FeaturesTests
         var res = await assistant.AnalyzeImageAndDrawAsync(bmp, null, doc, 100, 100);
         Assert.Contains(res.DrawnElements, e => e is ShapeElement s && s.ShapeKind == ShapeKind.Circle);
     }
+
+    [Fact]
+    public void Solid3D_LabelOverridesAndHiddenLabels_AreAppliedWhenBaking()
+    {
+        var solid = GeometryAndPhysicsDiagramBuilder.CreateSolid3D(Solid3DKind.PyramidSquareRegular, 100, 100, 1.0, "#FF1E293B", 2.6);
+        solid.LabelOverrides["A"] = "M";
+        solid.HiddenLabels.Add("O");
+
+        var baked = BHT.DrawingTools.Solid3DRenderer.BakeToElements(solid);
+        var labels = baked.OfType<TextElement>().Select(t => t.Text).ToList();
+
+        Assert.Contains("M", labels);
+        Assert.DoesNotContain("O", labels);
+        Assert.Contains("S", labels);
+        Assert.NotEmpty(BHT.DrawingTools.Solid3DRenderer.GetVertexKeys(Solid3DKind.PyramidSquareRegular));
+    }
+
+    [Fact]
+    public void CasioMathEvaluator_EvaluatesTrigPowersRootsLogsAndFactorial()
+    {
+        Assert.Equal(0.5, CasioMathEvaluator.Evaluate("sin(30)", isDegreeMode: true, 0), 6);
+        Assert.Equal(0.0, CasioMathEvaluator.Evaluate("cos(90)", isDegreeMode: true, 0), 6);
+        Assert.Equal(1.0, CasioMathEvaluator.Evaluate("sin(pi/2)", isDegreeMode: false, 0), 6);
+        Assert.Equal(17.0, CasioMathEvaluator.Evaluate("sqrt(9) + 2^3 + 3!", isDegreeMode: true, 0), 6);
+        Assert.Equal(2.0, CasioMathEvaluator.Evaluate("log(100)", isDegreeMode: true, 0), 6);
+        Assert.Equal(1.0, CasioMathEvaluator.Evaluate("ln(e)", isDegreeMode: true, 0), 6);
+        Assert.Equal(25.0, CasioMathEvaluator.Evaluate("Ans + 5", isDegreeMode: true, 20), 6);
+    }
+
+    [Fact]
+    public void FunctionGraphBuilder_SupportsMultiGraphPointMarkerAndValueTable()
+    {
+        var multi = FunctionGraphBuilder.BuildMultiGraphElements(
+            new[] { ("y = x^2", "#FF1D4ED8"), ("y = 2x + 1", "#FFDC2626") },
+            200, 200, 460, 380, 6.0, 3.0, true);
+        Assert.Contains(multi, e => e is ShapeElement s && s.ShapeKind == ShapeKind.CoordinateAxis && s.ShowGridNumbers);
+        Assert.Contains(multi, e => e is TextElement t && t.Text == "y = x^2");
+        Assert.Contains(multi, e => e is TextElement t && t.Text == "y = 2x + 1");
+
+        var pt = FunctionGraphBuilder.BuildPointMarker(0, 0, 460, 380, 2, 4, "M");
+        Assert.Contains(pt, e => e is ShapeElement s && s.IsDashed);
+        Assert.Contains(pt, e => e is TextElement t && t.Text.StartsWith("M(2; 4)"));
+
+        var tbl = FunctionGraphBuilder.BuildValueTableElements("y = x^2", -1, 1, 3, 50, 50);
+        Assert.Contains(tbl, e => e is TextElement t && t.Text == "y");
+        Assert.Contains(tbl, e => e is TextElement t && t.Text == "-1");
+    }
+
+    [Fact]
+    public void PhysicsDiagramBuilder_BuildsNewThemedComponents()
+    {
+        var kinds = new[]
+        {
+            PhysicsSymbolKind.VariableResistor,
+            PhysicsSymbolKind.ClosedSwitch,
+            PhysicsSymbolKind.WireHorizontal,
+            PhysicsSymbolKind.WireVertical,
+            PhysicsSymbolKind.CurrentArrow,
+            PhysicsSymbolKind.PlaneMirror,
+            PhysicsSymbolKind.LightRay,
+            PhysicsSymbolKind.MassBlock,
+            PhysicsSymbolKind.Dynamometer,
+            PhysicsSymbolKind.Fulcrum
+        };
+
+        foreach (var k in kinds)
+        {
+            var items = PhysicsDiagramBuilder.BuildPhysicsSymbol(k, 80, 80, 1.0);
+            Assert.NotEmpty(items);
+        }
+    }
+
+    [Fact]
+    public async Task TeachingAssistant_StrictVertexNaming_FollowUpEdit_AndCloudJsonParse()
+    {
+        var assistant = new TeachingAssistantService();
+        var doc = new BoardDocument();
+
+        // "Cho hình chóp S.MNPQ" -> strictly renames A..D to M..Q and hides unrequested O
+        var pyramid = await assistant.AskAiAndDrawAsync("Cho hình chóp S.MNPQ", doc, 100, 100);
+        var s3d = Assert.Single(pyramid.DrawnElements.OfType<Solid3DElement>());
+        Assert.Equal("M", s3d.LabelOverrides["A"]);
+        Assert.Equal("Q", s3d.LabelOverrides["D"]);
+        Assert.Contains("O", s3d.HiddenLabels);
+
+        // Follow-up edits: color edge, dashed edge, hide point, rename
+        var edit1 = await assistant.EditAiDrawnElementsAsync("tô đỏ cạnh SA", pyramid.DrawnElements, 100, 100);
+        var s1 = Assert.Single(edit1.DrawnElements.OfType<Solid3DElement>());
+        Assert.Equal("#FFDC2626", s1.EdgeStyles["SA"].ColorHex);
+
+        var edit2 = await assistant.EditAiDrawnElementsAsync("nét đứt cạnh SB", edit1.DrawnElements, 100, 100);
+        var s2 = Assert.Single(edit2.DrawnElements.OfType<Solid3DElement>());
+        Assert.True(s2.EdgeStyles["SB"].DashOverride);
+
+        var edit3 = await assistant.EditAiDrawnElementsAsync("ẩn điểm S", edit2.DrawnElements, 100, 100);
+        var s3 = Assert.Single(edit3.DrawnElements.OfType<Solid3DElement>());
+        Assert.Contains("S", s3.HiddenLabels);
+
+        var edit4 = await assistant.EditAiDrawnElementsAsync("đổi tên B thành K", edit3.DrawnElements, 100, 100);
+        var s4 = Assert.Single(edit4.DrawnElements.OfType<Solid3DElement>());
+        Assert.Equal("K", s4.LabelOverrides["B"]);
+
+        // Cloud JSON parsing sanity check
+        string sampleJson = "{\"answerText\":\"OK\",\"solid3d\":{\"kind\":\"TriangularPrism\",\"labelOverrides\":{\"A\":\"M\"},\"hiddenLabels\":[\"O\"]},\"shapes\":[{\"shapeKind\":\"Line\",\"p1\":[0,0],\"p2\":[100,0],\"colorHex\":\"#FF1D4ED8\",\"isDashed\":true}],\"texts\":[{\"text\":\"M\",\"x\":10,\"y\":10,\"colorHex\":\"#FF111827\"}]}";
+        var (parsedSummary, parsedElements) = CloudAiDiagramClient.ParseStructuredDiagramJson(sampleJson, 50, 50);
+        Assert.Equal("OK", parsedSummary);
+        Assert.Equal(3, parsedElements.Count);
+        Assert.Contains(parsedElements, e => e is Solid3DElement);
+        Assert.Contains(parsedElements, e => e is ShapeElement s && s.IsDashed);
+        Assert.Contains(parsedElements, e => e is TextElement t && t.Text == "M");
+    }
 }

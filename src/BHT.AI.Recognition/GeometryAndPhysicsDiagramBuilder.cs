@@ -360,7 +360,6 @@ public static class GeometryAndPhysicsDiagramBuilder
         list.Add(new TextElement { X = batR - 12 * s, Y = topY - 40 * s, Width = 24 * s, Height = 22, Text = "−", FontSize = 15, ColorHex = color, IsBold = true, Alignment = "Center" });
         list.Add(new TextElement { X = resL, Y = midY - 14 * s, Width = resR - resL, Height = 28 * s, Text = "R₁", FontSize = 15, ColorHex = "#FF1D4ED8", IsBold = true, Alignment = "Center" });
         list.Add(new TextElement { X = resL, Y = botY - 14 * s, Width = resR - resL, Height = 28 * s, Text = "R₂", FontSize = 15, ColorHex = "#FF059669", IsBold = true, Alignment = "Center" });
-        AddLabel(list, "Mạch song song: I = I₁ + I₂, U = U₁ = U₂", x, botY + 24 * s, 14, "#FF1D4ED8");
     }
 
     private static void BuildOpticsInterface(List<BoardElement> list, double x, double y, double s, string color, double t, bool isRefraction)
@@ -377,14 +376,12 @@ public static class GeometryAndPhysicsDiagramBuilder
         {
             var R = new Point(x + 225 * s, y + 215 * s);
             list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = I.X, Y = I.Y, Width = R.X - I.X, Height = R.Y - I.Y, ControlPoints = { new(I.X, I.Y), new(R.X, R.Y) }, StrokeColorHex = "#FF1D4ED8", StrokeThickness = t });
-            AddLabel(list, "Khúc xạ: n₁·sin(i) = n₂·sin(r)", x + 35 * s, y + 230 * s, 14, "#FF1D4ED8");
             AddLabel(list, "r", I.X + 12 * s, I.Y + 45 * s, 15, "#FF1D4ED8");
         }
         else
         {
             var R = new Point(x + 265 * s, y + 30 * s);
             list.Add(new ShapeElement { ShapeKind = ShapeKind.Arrow, X = I.X, Y = I.Y, Width = R.X - I.X, Height = I.Y - R.Y, ControlPoints = { new(I.X, I.Y), new(R.X, R.Y) }, StrokeColorHex = "#FF1D4ED8", StrokeThickness = t });
-            AddLabel(list, "Phản xạ: i = i'", x + 95 * s, y + 140 * s, 14, "#FF1D4ED8");
             AddLabel(list, "i'", I.X + 18 * s, I.Y - 45 * s, 15, "#FF1D4ED8");
         }
 

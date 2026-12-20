@@ -1,14 +1,138 @@
+using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using BHT.AI.Recognition;
+using BHT.Settings;
 
 namespace BHT.Whiteboard;
 
 public partial class AboutCoffeeWindow : Window
 {
-    public AboutCoffeeWindow()
+    private readonly SettingsService? _settingsService;
+
+    private static readonly string[] DefaultGoogleModels =
+    [
+        "gemini-4-carbon",
+        "gemini-helium",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite"
+    ];
+
+    private static readonly string[] DefaultOpenAiModels =
+    [
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gpt-6.1-terra",
+        "gpt-6-luna"
+    ];
+
+    public AboutCoffeeWindow(SettingsService? settingsService = null)
     {
         InitializeComponent();
+        _settingsService = settingsService;
         TxtAppVersionBadge.Text = $"Phiên bản v{GitHubUpdateService.CurrentVersion}";
+        LoadApiSettings();
+    }
+
+    private void LoadApiSettings()
+    {
+        foreach (var m in DefaultGoogleModels) CmbGoogleModel.Items.Add(m);
+        foreach (var m in DefaultOpenAiModels) CmbOpenAiModel.Items.Add(m);
+
+        var s = _settingsService?.Current;
+        string provider = s?.AiProvider ?? "Auto";
+        foreach (ComboBoxItem item in CmbAiProvider.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), provider, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbAiProvider.SelectedItem = item;
+                break;
+            }
+        }
+        if (CmbAiProvider.SelectedIndex < 0) CmbAiProvider.SelectedIndex = 0;
+
+        TxtGoogleApiKey.Text = s?.GoogleApiKey ?? "";
+        CmbGoogleModel.Text = string.IsNullOrWhiteSpace(s?.GoogleModel) ? "gemini-3.8-flash" : s.GoogleModel;
+
+        TxtOpenAiApiKey.Text = s?.OpenAiApiKey ?? "";
+        CmbOpenAiModel.Text = string.IsNullOrWhiteSpace(s?.OpenAiModel) ? "gpt-6.2-sol" : s.OpenAiModel;
+    }
+
+    private void BtnSaveApiSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsService == null) return;
+        var s = _settingsService.Current;
+        s.AiProvider = (CmbAiProvider.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Auto";
+        s.GoogleApiKey = TxtGoogleApiKey.Text.Trim();
+        s.GoogleModel = string.IsNullOrWhiteSpace(CmbGoogleModel.Text) ? "gemini-3.8-flash" : CmbGoogleModel.Text.Trim();
+        s.OpenAiApiKey = TxtOpenAiApiKey.Text.Trim();
+        s.OpenAiModel = string.IsNullOrWhiteSpace(CmbOpenAiModel.Text) ? "gpt-6.2-sol" : CmbOpenAiModel.Text.Trim();
+        _settingsService.Save();
+        TxtApiStatus.Text = $"✅ Đã lưu cấu hình AI ({s.AiProvider}) • Gemini: {s.GoogleModel} | OpenAI: {s.OpenAiModel}";
+    }
+
+    private async void BtnFetchGoogleModels_Click(object sender, RoutedEventArgs e)
+    {
+        string key = TxtGoogleApiKey.Text.Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            TxtApiStatus.Text = "⚠ Vui lòng dán Google Gemini API Key trước khi tải model.";
+            return;
+        }
+        BtnFetchGoogleModels.IsEnabled = false;
+        TxtApiStatus.Text = "Đang tải danh sách model mới nhất từ Google...";
+        try
+        {
+            var models = await CloudAiDiagramClient.FetchLatestGoogleModelsAsync(key);
+            if (models.Count > 0)
+            {
+                CmbGoogleModel.Items.Clear();
+                foreach (var m in models) CmbGoogleModel.Items.Add(m);
+                CmbGoogleModel.Text = models[0];
+                TxtApiStatus.Text = $"✅ Đã tải {models.Count} model Gemini mới nhất (mặc định: {models[0]}). Nhớ nhấn Lưu cấu hình AI.";
+            }
+            else
+            {
+                TxtApiStatus.Text = "⚠ Không tải được danh sách model (kiểm tra API Key hoặc mạng).";
+            }
+        }
+        finally
+        {
+            BtnFetchGoogleModels.IsEnabled = true;
+        }
+    }
+
+    private async void BtnFetchOpenAiModels_Click(object sender, RoutedEventArgs e)
+    {
+        string key = TxtOpenAiApiKey.Text.Trim();
+        if (string.IsNullOrEmpty(key))
+        {
+            TxtApiStatus.Text = "⚠ Vui lòng dán OpenAI API Key trước khi tải model.";
+            return;
+        }
+        BtnFetchOpenAiModels.IsEnabled = false;
+        TxtApiStatus.Text = "Đang tải danh sách model mới nhất từ OpenAI...";
+        try
+        {
+            var models = await CloudAiDiagramClient.FetchLatestOpenAiModelsAsync(key);
+            if (models.Count > 0)
+            {
+                CmbOpenAiModel.Items.Clear();
+                foreach (var m in models) CmbOpenAiModel.Items.Add(m);
+                CmbOpenAiModel.Text = models[0];
+                TxtApiStatus.Text = $"✅ Đã tải {models.Count} model OpenAI mới nhất (mặc định: {models[0]}). Nhớ nhấn Lưu cấu hình AI.";
+            }
+            else
+            {
+                TxtApiStatus.Text = "⚠ Không tải được danh sách model (kiểm tra API Key hoặc mạng).";
+            }
+        }
+        finally
+        {
+            BtnFetchOpenAiModels.IsEnabled = true;
+        }
     }
 
     private void BtnBack_Click(object sender, RoutedEventArgs e) => Close();

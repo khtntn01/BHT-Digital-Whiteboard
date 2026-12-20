@@ -156,6 +156,8 @@ public static class MathExpressionEvaluator
 
 public static class FunctionGraphBuilder
 {
+    public const double DefaultPxPerUnit = 32.0;
+
     public static List<BoardElement> BuildGraphElements(
         string functionExpression,
         double worldX,
@@ -164,7 +166,23 @@ public static class FunctionGraphBuilder
         double height = 380,
         double xRange = 6.0,
         string curveColorHex = "#FFDC2626",
-        double curveThickness = 3.2)
+        double curveThickness = 3.2,
+        bool showNumbers = true)
+    {
+        return BuildMultiGraphElements(
+            new[] { (functionExpression, curveColorHex) },
+            worldX, worldY, width, height, xRange, curveThickness, showNumbers);
+    }
+
+    public static List<BoardElement> BuildMultiGraphElements(
+        IReadOnlyList<(string Expression, string ColorHex)> functions,
+        double worldX,
+        double worldY,
+        double width = 460,
+        double height = 380,
+        double xRange = 6.0,
+        double curveThickness = 3.2,
+        bool showNumbers = true)
     {
         var elements = new List<BoardElement>();
         double w = Math.Max(220, width);
@@ -172,8 +190,7 @@ public static class FunctionGraphBuilder
         double ox = worldX + w * 0.5;
         double oy = worldY + h * 0.5;
 
-        // 1. Coordinate Axis Oxy
-        var axis = new ShapeElement
+        elements.Add(new ShapeElement
         {
             ShapeKind = ShapeKind.CoordinateAxis,
             X = worldX,
@@ -182,27 +199,167 @@ public static class FunctionGraphBuilder
             Height = h,
             StrokeColorHex = "#FF1E293B",
             StrokeThickness = 2.2,
-            ShowGridNumbers = true
-        };
-        elements.Add(axis);
+            ShowGridNumbers = showNumbers
+        });
 
-        // 2. Sample points using same 32px-per-unit scale as CoordinateAxis
-        const double pxPerUnit = 32.0;
-        double maxUnitsX = Math.Min(xRange, (w * 0.5 - 16) / pxPerUnit);
-        double maxUnitsY = (h * 0.5 - 16) / pxPerUnit;
+        double maxUnitsX = Math.Min(xRange, (w * 0.5 - 16) / DefaultPxPerUnit);
+        double maxUnitsY = (h * 0.5 - 16) / DefaultPxPerUnit;
 
+        for (int idx = 0; idx < functions.Count; idx++)
+        {
+            var (expr, col) = functions[idx];
+            if (string.IsNullOrWhiteSpace(expr)) continue;
+
+            SampleAndPlotCurve(elements, expr, ox, oy, h, maxUnitsX, maxUnitsY, col, curveThickness);
+
+            string displayEq = expr.Contains('=') ? expr.Trim() : $"y = {expr.Trim()}";
+            elements.Add(new TextElement
+            {
+                X = worldX + 12,
+                Y = worldY + 8 + idx * 36,
+                Width = Math.Max(180, displayEq.Length * 13 + 24),
+                Height = 32,
+                Text = displayEq,
+                FontFamily = "Cambria Math",
+                FontSize = 18,
+                ColorHex = col,
+                BackgroundHex = "#EEFFFFFF",
+                IsBold = true
+            });
+        }
+
+        return elements;
+    }
+
+    public static List<BoardElement> BuildPointMarker(
+        double axisX,
+        double axisY,
+        double axisW,
+        double axisH,
+        double mathX,
+        double mathY,
+        string label = "M",
+        string colorHex = "#FF7C3AED")
+    {
+        var list = new List<BoardElement>();
+        double ox = axisX + axisW * 0.5;
+        double oy = axisY + axisH * 0.5;
+        double px = ox + mathX * DefaultPxPerUnit;
+        double py = oy - mathY * DefaultPxPerUnit;
+
+        // Dashed projections onto Ox and Oy
+        if (Math.Abs(mathY) > 1e-3)
+        {
+            list.Add(new ShapeElement
+            {
+                ShapeKind = ShapeKind.DashedLine,
+                IsDashed = true,
+                X = Math.Min(px, px),
+                Y = Math.Min(py, oy),
+                Width = 2,
+                Height = Math.Max(2, Math.Abs(oy - py)),
+                ControlPoints = { new InkPoint(px, py), new InkPoint(px, oy) },
+                StrokeColorHex = colorHex,
+                StrokeThickness = 1.8
+            });
+        }
+        if (Math.Abs(mathX) > 1e-3)
+        {
+            list.Add(new ShapeElement
+            {
+                ShapeKind = ShapeKind.DashedLine,
+                IsDashed = true,
+                X = Math.Min(px, ox),
+                Y = Math.Min(py, py),
+                Width = Math.Max(2, Math.Abs(ox - px)),
+                Height = 2,
+                ControlPoints = { new InkPoint(px, py), new InkPoint(ox, py) },
+                StrokeColorHex = colorHex,
+                StrokeThickness = 1.8
+            });
+        }
+
+        const double dotR = 5.5;
+        list.Add(new ShapeElement
+        {
+            ShapeKind = ShapeKind.Circle,
+            X = px - dotR,
+            Y = py - dotR,
+            Width = dotR * 2,
+            Height = dotR * 2,
+            StrokeColorHex = colorHex,
+            FillColorHex = colorHex,
+            StrokeThickness = 2
+        });
+
+        string ptLabel = string.IsNullOrWhiteSpace(label)
+            ? $"({mathX:0.##}; {mathY:0.##})"
+            : $"{label.Trim()}({mathX:0.##}; {mathY:0.##})";
+        list.Add(new TextElement
+        {
+            X = px + 8,
+            Y = py - 24,
+            Width = Math.Max(90, ptLabel.Length * 10 + 16),
+            Height = 28,
+            Text = ptLabel,
+            FontSize = 14,
+            ColorHex = colorHex,
+            BackgroundHex = "#DDFFFFFF",
+            IsBold = true
+        });
+        return list;
+    }
+
+    public static List<BoardElement> BuildValueTableElements(
+        string functionExpression,
+        double startX,
+        double stepX,
+        int count,
+        double worldX,
+        double worldY,
+        string colorHex = "#FF1E40AF")
+    {
+        var list = new List<BoardElement>();
+        int cols = Math.Clamp(count, 3, 9);
+        double cellW = 54, rowH = 32, headerW = 52;
+        double totalW = headerW + cols * cellW;
+
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Rectangle, X = worldX, Y = worldY, Width = totalW, Height = rowH * 2, StrokeColorHex = colorHex, FillColorHex = "#FFFFFFFF", StrokeThickness = 2.0 });
+        list.Add(new ShapeElement { ShapeKind = ShapeKind.Line, X = worldX, Y = worldY + rowH, Width = totalW, Height = 2, ControlPoints = { new(worldX, worldY + rowH), new(worldX + totalW, worldY + rowH) }, StrokeColorHex = colorHex, StrokeThickness = 1.6 });
+
+        list.Add(new TextElement { X = worldX, Y = worldY, Width = headerW, Height = rowH, Text = "x", FontSize = 15, IsBold = true, ColorHex = colorHex, Alignment = "Center" });
+        list.Add(new TextElement { X = worldX, Y = worldY + rowH, Width = headerW, Height = rowH, Text = "y", FontSize = 15, IsBold = true, ColorHex = "#FFDC2626", Alignment = "Center" });
+
+        for (int i = 0; i < cols; i++)
+        {
+            double vx = startX + i * stepX;
+            double cx = worldX + headerW + i * cellW;
+            list.Add(new ShapeElement { ShapeKind = ShapeKind.Line, X = cx, Y = worldY, Width = 2, Height = rowH * 2, ControlPoints = { new(cx, worldY), new(cx, worldY + rowH * 2) }, StrokeColorHex = colorHex, StrokeThickness = 1.2 });
+            list.Add(new TextElement { X = cx, Y = worldY, Width = cellW, Height = rowH, Text = $"{vx:0.##}", FontSize = 14, IsBold = true, ColorHex = "#FF1E293B", Alignment = "Center" });
+            string yText = MathExpressionEvaluator.TryEvaluate(functionExpression, vx, out double vy) ? $"{vy:0.##}" : "∅";
+            list.Add(new TextElement { X = cx, Y = worldY + rowH, Width = cellW, Height = rowH, Text = yText, FontSize = 14, IsBold = true, ColorHex = "#FFDC2626", Alignment = "Center" });
+        }
+        return list;
+    }
+
+    private static void SampleAndPlotCurve(
+        List<BoardElement> elements,
+        string functionExpression,
+        double ox, double oy, double h,
+        double maxUnitsX, double maxUnitsY,
+        string curveColorHex, double curveThickness)
+    {
         var currentSegment = new List<InkPoint>();
-        int samples = 180;
+        int samples = 200;
         for (int i = 0; i <= samples; i++)
         {
             double ux = -maxUnitsX + (2.0 * maxUnitsX * i / samples);
             if (MathExpressionEvaluator.TryEvaluate(functionExpression, ux, out double uy) &&
                 Math.Abs(uy) <= maxUnitsY + 0.6)
             {
-                double px = ox + ux * pxPerUnit;
-                double py = oy - uy * pxPerUnit;
+                double px = ox + ux * DefaultPxPerUnit;
+                double py = oy - uy * DefaultPxPerUnit;
 
-                // Break segment if vertical jump indicates asymptote (e.g. y = 1/x or tan(x))
                 if (currentSegment.Count > 0 && Math.Abs(py - currentSegment[^1].Y) > h * 0.45)
                 {
                     FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness);
@@ -217,24 +374,6 @@ public static class FunctionGraphBuilder
             }
         }
         FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness);
-
-        // 3. Equation Label
-        string displayEq = functionExpression.Contains('=') ? functionExpression.Trim() : $"y = {functionExpression.Trim()}";
-        elements.Add(new TextElement
-        {
-            X = worldX + 12,
-            Y = worldY + 8,
-            Width = Math.Max(180, displayEq.Length * 13 + 24),
-            Height = 36,
-            Text = displayEq,
-            FontFamily = "Cambria Math",
-            FontSize = 20,
-            ColorHex = curveColorHex,
-            BackgroundHex = "#EEFFFFFF",
-            IsBold = true
-        });
-
-        return elements;
     }
 
     private static void FlushCurveSegment(List<BoardElement> output, List<InkPoint> pts, string colorHex, double thickness)

@@ -44,6 +44,11 @@ public partial class MainWindow : Window
     private bool _isInitializing = true;
     private bool _isUpdatingInspector;
     private System.Windows.Media.Imaging.BitmapSource? _pendingAiImage;
+    private CasioCalculatorWindow? _casioCalculator;
+    private List<BoardElement> _lastAiDrawnElements = new();
+    private char _nextPointLetter = 'A';
+    private double _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW = 460, _lastGraphAxisH = 380;
+    private bool _hasLastGraphAxis;
 
     private BoardDocument ActiveBoard => _openBoards[_activeBoardIndex];
     private BoardPage ActivePage => ActiveBoard.ActivePage;
@@ -377,8 +382,37 @@ public partial class MainWindow : Window
     private void BtnCoffeeAbout_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopups();
-        var win = new AboutCoffeeWindow { Owner = this };
+        var win = new AboutCoffeeWindow(_settingsService) { Owner = this };
         win.ShowDialog();
+    }
+
+    private void BtnCalculator_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopups();
+        if (_casioCalculator == null || !_casioCalculator.IsLoaded)
+        {
+            _casioCalculator = new CasioCalculatorWindow(text =>
+            {
+                GetViewportCenterWorld(out double wx, out double wy);
+                var te = MediaImportService.CreateTextElement(text, wx, wy, InkSurface.CurrentColorHex, 24, GetSelectedTypedFont());
+                GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, "Dán kết quả Casio"));
+                InkSurface.RefreshElements();
+                MarkDirty();
+                TxtSaveStatus.Text = "● Đã dán kết quả máy tính lên bảng";
+            })
+            { Owner = this };
+            _casioCalculator.Show();
+        }
+        else if (_casioCalculator.IsVisible)
+        {
+            _casioCalculator.Hide();
+        }
+        else
+        {
+            _casioCalculator.DockToOwnerRight();
+            _casioCalculator.Show();
+            _casioCalculator.Activate();
+        }
     }
 
     private void MainWindow_KeyDown(object sender, KeyEventArgs e)
@@ -855,6 +889,31 @@ public partial class MainWindow : Window
                     CmbSel3DEdge.SelectedIndex = targetIdx;
                     SyncSelected3DEdgeControls(s3d);
                 }
+
+                string? prevPt = (CmbSel3DPoint.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+                CmbSel3DPoint.Items.Clear();
+                foreach (var vKey in Solid3DRenderer.GetVertexKeys(s3d.SolidKind))
+                {
+                    string display = s3d.LabelOverrides.TryGetValue(vKey, out var ov) ? $"{vKey} ({ov})" : vKey;
+                    CmbSel3DPoint.Items.Add(new ComboBoxItem { Content = display, Tag = vKey });
+                }
+                int ptIdx = 0;
+                if (!string.IsNullOrEmpty(prevPt))
+                {
+                    for (int i = 0; i < CmbSel3DPoint.Items.Count; i++)
+                    {
+                        if (string.Equals(((ComboBoxItem)CmbSel3DPoint.Items[i]).Tag?.ToString(), prevPt, StringComparison.Ordinal))
+                        {
+                            ptIdx = i;
+                            break;
+                        }
+                    }
+                }
+                if (CmbSel3DPoint.Items.Count > 0)
+                {
+                    CmbSel3DPoint.SelectedIndex = ptIdx;
+                    SyncSelected3DPointControls(s3d);
+                }
             }
 
             if (selElements.OfType<ShapeElement>().FirstOrDefault() is ShapeElement sh)
@@ -1048,6 +1107,128 @@ public partial class MainWindow : Window
         }
         InkSurface.RefreshElements();
         MarkDirty();
+    }
+
+    private string? GetSelected3DPointKey() =>
+        (CmbSel3DPoint?.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+
+    private void SyncSelected3DPointControls(Solid3DElement s3d)
+    {
+        string? vKey = GetSelected3DPointKey();
+        if (string.IsNullOrEmpty(vKey)) return;
+
+        TxtSel3DPointRename.Text = s3d.LabelOverrides.TryGetValue(vKey, out var ov) ? ov : vKey;
+        ChkSel3DPointVisible.IsChecked = !s3d.HiddenLabels.Contains(vKey);
+    }
+
+    private void CmbSel3DPoint_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (ActivePage.Elements.OfType<Solid3DElement>().FirstOrDefault(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)) is Solid3DElement s3d)
+        {
+            _isUpdatingInspector = true;
+            try { SyncSelected3DPointControls(s3d); }
+            finally { _isUpdatingInspector = false; }
+        }
+    }
+
+    private void BtnRename3DPoint_Click(object sender, RoutedEventArgs e)
+    {
+        string? vKey = GetSelected3DPointKey();
+        if (string.IsNullOrEmpty(vKey) || _canvasController == null || !_canvasController.Selection.HasSelection) return;
+        string newLabel = TxtSel3DPointRename.Text.Trim();
+        if (string.IsNullOrEmpty(newLabel)) newLabel = vKey;
+
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            if (newLabel == vKey)
+                s3d.LabelOverrides.Remove(vKey);
+            else
+                s3d.LabelOverrides[vKey] = newLabel;
+        }
+        UpdateSelectionSizeReadout();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã đổi tên điểm {vKey} thành {newLabel}";
+    }
+
+    private void ChkSel3DPointVisible_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        string? vKey = GetSelected3DPointKey();
+        if (string.IsNullOrEmpty(vKey)) return;
+        bool visible = ChkSel3DPointVisible.IsChecked == true;
+
+        foreach (var s3d in ActivePage.Elements.OfType<Solid3DElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            if (visible)
+                s3d.HiddenLabels.Remove(vKey);
+            else
+                s3d.HiddenLabels.Add(vKey);
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void StepSlider_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string raw) return;
+        var parts = raw.Split('|');
+        if (parts.Length != 2 || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out double delta)) return;
+
+        switch (parts[0])
+        {
+            case "Yaw":
+                SldSel3DYaw.Value = Math.Clamp(SldSel3DYaw.Value + delta, SldSel3DYaw.Minimum, SldSel3DYaw.Maximum);
+                break;
+            case "Pitch":
+                SldSel3DPitch.Value = Math.Clamp(SldSel3DPitch.Value + delta, SldSel3DPitch.Minimum, SldSel3DPitch.Maximum);
+                break;
+            case "Thick3D":
+                SldSel3DThickness.Value = Math.Clamp(SldSel3DThickness.Value + delta, SldSel3DThickness.Minimum, SldSel3DThickness.Maximum);
+                break;
+            case "EdgeThick":
+                SldSel3DEdgeThickness.Value = Math.Clamp(SldSel3DEdgeThickness.Value + delta, SldSel3DEdgeThickness.Minimum, SldSel3DEdgeThickness.Maximum);
+                break;
+            case "ShapeThick":
+                SldSelShapeThickness.Value = Math.Clamp(SldSelShapeThickness.Value + delta, SldSelShapeThickness.Minimum, SldSelShapeThickness.Maximum);
+                break;
+            case "StrokeThick":
+                SldSelStrokeThickness.Value = Math.Clamp(SldSelStrokeThickness.Value + delta, SldSelStrokeThickness.Minimum, SldSelStrokeThickness.Maximum);
+                break;
+            case "PhysicsScale":
+                SldPhysicsScale.Value = Math.Clamp(SldPhysicsScale.Value + delta, SldPhysicsScale.Minimum, SldPhysicsScale.Maximum);
+                break;
+        }
+    }
+
+    private void StepBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string raw) return;
+        var parts = raw.Split('|');
+        if (parts.Length != 2 || !double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out double delta)) return;
+
+        TextBox? target = parts[0] switch
+        {
+            "SelW" => TxtSelWidth,
+            "SelH" => TxtSelHeight,
+            "SelX" => TxtSelPosX,
+            "SelY" => TxtSelPosY,
+            "ShapeW" => TxtShapeW,
+            "ShapeH" => TxtShapeH,
+            "GraphW" => TxtGraphW,
+            "GraphH" => TxtGraphH,
+            _ => null
+        };
+        if (target == null) return;
+
+        double cur = double.TryParse(target.Text, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 0;
+        double min = parts[0] is "SelX" or "SelY" ? -10000 : 10;
+        double next = Math.Clamp(Math.Round(cur + delta, 1), min, 10000);
+        target.Text = next.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+        if (parts[0] is "SelW" or "SelH" or "SelX" or "SelY")
+            BtnApplySelectedSize_Click(sender, e);
     }
 
     private void BtnBakeSolid3D_Click(object sender, RoutedEventArgs e)
@@ -1263,6 +1444,54 @@ public partial class MainWindow : Window
         MarkDirty();
     }
 
+    private void BtnInsertNamedPoint_Click(object sender, RoutedEventArgs e)
+    {
+        GetViewportCenterWorld(out double wx, out double wy);
+        string label = string.IsNullOrWhiteSpace(TxtPointLabel.Text) ? _nextPointLetter.ToString() : TxtPointLabel.Text.Trim();
+
+        var dot = new ShapeElement
+        {
+            ShapeKind = ShapeKind.Circle,
+            X = wx - 4,
+            Y = wy - 4,
+            Width = 8,
+            Height = 8,
+            StrokeColorHex = InkSurface.CurrentColorHex,
+            FillColorHex = InkSurface.CurrentColorHex,
+            StrokeThickness = 1.5
+        };
+        var txt = new TextElement
+        {
+            Text = label,
+            X = wx + 8,
+            Y = wy - 20,
+            Width = Math.Max(30, label.Length * 14),
+            Height = 28,
+            FontFamily = "Segoe UI",
+            FontSize = 18,
+            IsBold = true,
+            ColorHex = InkSurface.CurrentColorHex
+        };
+
+        var cmds = new IUndoableCommand[]
+        {
+            new AddElementCommand(ActivePage, dot, $"Đặt điểm {label}"),
+            new AddElementCommand(ActivePage, txt, $"Nhãn điểm {label}")
+        };
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đặt điểm {label}", cmds));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã đặt điểm {label} lên bảng";
+
+        if (label.Length == 1 && char.IsLetter(label[0]))
+        {
+            char ch = label[0];
+            _nextPointLetter = ch == 'Z' ? 'A' : (char)(ch + 1);
+            TxtPointLabel.Text = _nextPointLetter.ToString();
+        }
+    }
+
     private void SldInstrumentSize_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_isInitializing || _canvasController == null) return;
@@ -1294,21 +1523,94 @@ public partial class MainWindow : Window
 
     private void BtnPlotGraph_Click(object sender, RoutedEventArgs e)
     {
-        string expr = TxtGraphExpr.Text.Trim();
-        if (string.IsNullOrWhiteSpace(expr)) return;
+        string expr1 = TxtGraphExpr.Text.Trim();
+        string expr2 = TxtGraphExpr2?.Text.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(expr1) && string.IsNullOrWhiteSpace(expr2)) return;
 
         double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
         double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
+        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
+        bool showNumbers = ChkGraphAxisNumbers?.IsChecked != false;
+
+        var functions = new List<(string Expression, string ColorHex)>();
+        if (!string.IsNullOrWhiteSpace(expr1)) functions.Add((expr1, InkSurface.CurrentColorHex));
+        if (!string.IsNullOrWhiteSpace(expr2)) functions.Add((expr2, "#FFDC2626"));
 
         GetViewportCenterWorld(out double wx, out double wy);
-        var items = FunctionGraphBuilder.BuildGraphElements(expr, wx, wy, w, h, 7.0, InkSurface.CurrentColorHex, Math.Max(2.5, InkSurface.CurrentThickness));
-        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr}")).ToList();
+        double axisX = wx - w / 2.0;
+        double axisY = wy - h / 2.0;
+        var items = FunctionGraphBuilder.BuildMultiGraphElements(
+            functions, wx, wy, w, h, xRange, Math.Max(2.5, InkSurface.CurrentThickness), showNumbers);
+
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr1}")).ToList();
         if (cmds.Count > 0)
         {
-            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {expr}", cmds));
+            _lastGraphAxisX = axisX;
+            _lastGraphAxisY = axisY;
+            _lastGraphAxisW = w;
+            _lastGraphAxisH = h;
+            _hasLastGraphAxis = true;
+
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {expr1}", cmds));
             InkSurface.RefreshElements();
             MarkDirty();
-            TxtSaveStatus.Text = $"● Đã vẽ đồ thị {expr}";
+            TxtSaveStatus.Text = string.IsNullOrWhiteSpace(expr2)
+                ? $"● Đã vẽ đồ thị {expr1}"
+                : $"● Đã vẽ 2 đồ thị {expr1} và {expr2}";
+        }
+    }
+
+    private void BtnPlotGraphPoint_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasLastGraphAxis)
+        {
+            GetViewportCenterWorld(out double wx, out double wy);
+            _lastGraphAxisX = wx - _lastGraphAxisW / 2.0;
+            _lastGraphAxisY = wy - _lastGraphAxisH / 2.0;
+        }
+        double mx = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 0;
+        double my = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 0;
+        string lbl = string.IsNullOrWhiteSpace(TxtGraphPtLabel.Text) ? "M" : TxtGraphPtLabel.Text.Trim();
+
+        var items = FunctionGraphBuilder.BuildPointMarker(_lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, mx, my, lbl);
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Đánh dấu điểm {lbl}")).ToList();
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đánh dấu điểm {lbl}", cmds));
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã đánh dấu điểm {lbl}({mx}; {my}) lên đồ thị";
+    }
+
+    private void BtnInsertGraphTable_Click(object sender, RoutedEventArgs e)
+    {
+        string expr = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr)) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        var items = FunctionGraphBuilder.BuildValueTableElements(expr, -2, 1, 5, wx + 60, wy - 40, InkSurface.CurrentColorHex);
+        if (items.Count == 0) return;
+
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Bảng giá trị {expr}")).ToList();
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn bảng giá trị {expr}", cmds));
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chèn bảng giá trị cho {expr}";
+    }
+
+    private void PhysicsDiagramPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || !Enum.TryParse<DiagramKind>(b.Tag?.ToString(), out var kind))
+            return;
+
+        GetViewportCenterWorld(out double wx, out double wy);
+        double scale = SldPhysicsScale?.Value ?? 1.0;
+        var items = GeometryAndPhysicsDiagramBuilder.Build(kind, wx, wy, scale, InkSurface.CurrentColorHex);
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn sơ đồ {kind}")).ToList();
+        if (cmds.Count > 0)
+        {
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn sơ đồ Vật lý {kind}", cmds));
+            _canvasController.Selection.Clear();
+            InkSurface.RefreshElements();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã chèn mẫu sơ đồ Vật lý ({kind})";
         }
     }
 
@@ -2211,25 +2513,69 @@ public partial class MainWindow : Window
         BorderAiImagePreview.Visibility = Visibility.Visible;
     }
 
+    private CloudAiConfig BuildCloudAiConfig()
+    {
+        var s = _settingsService.Current;
+        return new CloudAiConfig(s.AiProvider, s.GoogleApiKey, s.GoogleModel, s.OpenAiApiKey, s.OpenAiModel);
+    }
+
     private async void BtnAskAiPrompt_Click(object sender, RoutedEventArgs e)
     {
         string prompt = TxtAiPrompt.Text.Trim();
         GetViewportCenterWorld(out double wx, out double wy);
+        var cloudCfg = BuildCloudAiConfig();
         AiPromptResponse resp = _pendingAiImage != null
-            ? await _teachingAssistant.AnalyzeImageAndDrawAsync(_pendingAiImage, prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex)
-            : await _teachingAssistant.AskAiAndDrawAsync(prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex);
+            ? await _teachingAssistant.AnalyzeImageAndDrawAsync(_pendingAiImage, prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex, cloudCfg)
+            : await _teachingAssistant.AskAiAndDrawAsync(prompt, ActiveBoard, wx, wy, InkSurface.CurrentColorHex, cloudCfg);
 
         TxtAiReply.Text = resp.AnswerText;
         if (resp.DrawnElements.Count > 0)
         {
             var cmds = resp.DrawnElements.Select(el => new AddElementCommand(ActivePage, el, resp.ActionSummary)).ToList();
             GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(resp.ActionSummary, cmds));
+            _lastAiDrawnElements = resp.DrawnElements.ToList();
+            PanelAiFollowUp.Visibility = Visibility.Visible;
             // Keep Selection empty after AI draws so no anchor points show unless user chooses Select tool
             _canvasController.Selection.Clear();
             InkSurface.RefreshElements();
             UpdateSelectionSizeReadout();
             MarkDirty();
             TxtSaveStatus.Text = $"● AI đã thực hiện: {resp.ActionSummary}";
+        }
+    }
+
+    private async void BtnEditAiDrawn_Click(object sender, RoutedEventArgs e)
+    {
+        string editPrompt = TxtAiFollowUpEdit.Text.Trim();
+        if (string.IsNullOrWhiteSpace(editPrompt)) return;
+        if (_lastAiDrawnElements.Count == 0)
+        {
+            TxtAiReply.Text = "Chưa có hình AI nào vừa vẽ để chỉnh sửa.";
+            return;
+        }
+
+        GetViewportCenterWorld(out double wx, out double wy);
+        var cloudCfg = BuildCloudAiConfig();
+        var resp = await _teachingAssistant.EditAiDrawnElementsAsync(editPrompt, _lastAiDrawnElements, wx, wy, cloudCfg);
+        TxtAiReply.Text = resp.AnswerText;
+
+        if (resp.DrawnElements.Count > 0)
+        {
+            var toRemove = ActivePage.Elements.Where(x => _lastAiDrawnElements.Any(old => old.Id == x.Id)).ToList();
+            var cmds = new List<IUndoableCommand>();
+            if (toRemove.Count > 0)
+                cmds.Add(new RemoveElementsCommand(ActivePage, toRemove));
+            foreach (var ne in resp.DrawnElements)
+                cmds.Add(new AddElementCommand(ActivePage, ne, resp.ActionSummary));
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(resp.ActionSummary, cmds));
+            _lastAiDrawnElements = resp.DrawnElements.ToList();
+
+            _canvasController.Selection.Clear();
+            InkSurface.RefreshElements();
+            UpdateSelectionSizeReadout();
+            MarkDirty();
+            TxtAiFollowUpEdit.Clear();
+            TxtSaveStatus.Text = $"● {resp.ActionSummary}";
         }
     }
 

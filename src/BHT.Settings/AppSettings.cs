@@ -35,6 +35,13 @@ public sealed class AppSettings
     public bool ShowRightPanel { get; set; } = true;
     public bool ShowBottomBar { get; set; } = true;
 
+    // Cloud AI Settings (Google Gemini / OpenAI - always latest models)
+    public string AiProvider { get; set; } = "Auto"; // Auto, Google, OpenAI, Offline
+    public string GoogleApiKey { get; set; } = string.Empty;
+    public string GoogleModel { get; set; } = "gemini-3.8-flash";
+    public string OpenAiApiKey { get; set; } = string.Empty;
+    public string OpenAiModel { get; set; } = "gpt-6.2-sol";
+
     public List<string> CustomColorPalette { get; set; } = new()
     {
         "#FF111827", "#FF1E40AF", "#FFDC2626", "#FF059669",
@@ -45,12 +52,12 @@ public sealed class AppSettings
 
     public List<PenPreset> FavoritePens { get; set; } = new()
     {
-        new PenPreset { Name = "Bút thường đen", PenType = PenType.Regular, ColorHex = "#FF111827", Thickness = 3.2, Opacity = 1.0 },
+        new PenPreset { Name = "Bút bi đen", PenType = PenType.Regular, ColorHex = "#FF111827", Thickness = 3.2, Opacity = 1.0 },
         new PenPreset { Name = "Bút mực xanh", PenType = PenType.Fountain, ColorHex = "#FF1D4ED8", Thickness = 3.6, Opacity = 1.0 },
-        new PenPreset { Name = "Bút thường đỏ", PenType = PenType.Regular, ColorHex = "#FFDC2626", Thickness = 3.8, Opacity = 1.0 },
+        new PenPreset { Name = "Bút bi đỏ", PenType = PenType.Regular, ColorHex = "#FFDC2626", Thickness = 3.8, Opacity = 1.0 },
         new PenPreset { Name = "Bút mực xanh lá", PenType = PenType.Fountain, ColorHex = "#FF059669", Thickness = 3.5, Opacity = 1.0 },
-        new PenPreset { Name = "Dạ quang vàng", PenType = PenType.Highlighter, ColorHex = "#FFFACC15", Thickness = 18.0, Opacity = 0.42, UsePressure = false },
-        new PenPreset { Name = "Dạ quang hồng", PenType = PenType.Highlighter, ColorHex = "#FFF472B6", Thickness = 18.0, Opacity = 0.42, UsePressure = false }
+        new PenPreset { Name = "Bút highlight vàng", PenType = PenType.Highlighter, ColorHex = "#FFFACC15", Thickness = 18.0, Opacity = 0.42, UsePressure = false },
+        new PenPreset { Name = "Bút highlight hồng", PenType = PenType.Highlighter, ColorHex = "#FFF472B6", Thickness = 18.0, Opacity = 0.42, UsePressure = false }
     };
 
     public List<string> RecentFiles { get; set; } = new();

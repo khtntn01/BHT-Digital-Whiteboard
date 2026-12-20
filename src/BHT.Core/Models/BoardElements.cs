@@ -242,6 +242,8 @@ public sealed class Solid3DElement : BoardElement
     public double Opacity { get; set; } = 1.0;
     public bool ShowLabels { get; set; } = true;
     public Dictionary<string, Solid3DEdgeStyle> EdgeStyles { get; set; } = new();
+    public Dictionary<string, string> LabelOverrides { get; set; } = new();
+    public HashSet<string> HiddenLabels { get; set; } = new();
 
     public override BoardElement Clone(bool newId = false) => new Solid3DElement
     {
@@ -262,6 +264,8 @@ public sealed class Solid3DElement : BoardElement
         StrokeThickness = StrokeThickness,
         Opacity = Opacity,
         ShowLabels = ShowLabels,
-        EdgeStyles = EdgeStyles.ToDictionary(kv => kv.Key, kv => kv.Value.Clone())
+        EdgeStyles = EdgeStyles.ToDictionary(kv => kv.Key, kv => kv.Value.Clone()),
+        LabelOverrides = new Dictionary<string, string>(LabelOverrides),
+        HiddenLabels = new HashSet<string>(HiddenLabels)
     };
 }

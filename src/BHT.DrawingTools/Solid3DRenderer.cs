@@ -123,10 +123,15 @@ public static class Solid3DRenderer
 
         public void DrawLabel(string text, double x, double y, double fontSize, string colorHex)
         {
+            if (Source.HiddenLabels.Contains(text)) return;
+            string display = Source.LabelOverrides.TryGetValue(text, out var renamed) && !string.IsNullOrWhiteSpace(renamed)
+                ? renamed
+                : text;
+
             if (Dc != null)
             {
                 var brush = StrokeGeometryBuilder.CreateFrozenBrush(colorHex, Source.Opacity);
-                var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                var ft = new FormattedText(display, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                     new Typeface(Typeface.FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
                     fontSize, brush, 1.0);
                 Dc.DrawText(ft, new Point(x, y));
@@ -137,9 +142,9 @@ public static class Solid3DRenderer
                 {
                     X = x - 4,
                     Y = y - 4,
-                    Width = Math.Max(32, text.Length * fontSize * 0.7 + 16),
+                    Width = Math.Max(32, display.Length * fontSize * 0.7 + 16),
                     Height = fontSize + 14,
-                    Text = text,
+                    Text = display,
                     FontFamily = "Segoe UI",
                     FontSize = fontSize,
                     IsBold = true,
@@ -157,6 +162,19 @@ public static class Solid3DRenderer
             DrawLabel(text, pos.X, pos.Y, fontSize, colorHex);
         }
     }
+
+    public static IReadOnlyList<string> GetVertexKeys(Solid3DKind kind) => kind switch
+    {
+        Solid3DKind.PyramidSquareRegular => new[] { "S", "A", "B", "C", "D", "O" },
+        Solid3DKind.PyramidSquarePerpSA => new[] { "S", "A", "B", "C", "D" },
+        Solid3DKind.PyramidTriangleRegular => new[] { "S", "A", "B", "C", "G" },
+        Solid3DKind.Cuboid => new[] { "A", "B", "C", "D", "A'", "B'", "C'", "D'" },
+        Solid3DKind.TriangularPrism => new[] { "A", "B", "C", "A'", "B'", "C'" },
+        Solid3DKind.Cone => new[] { "S", "O", "r", "h" },
+        Solid3DKind.Cylinder => new[] { "O'", "O", "r", "h" },
+        Solid3DKind.Sphere => new[] { "O", "R" },
+        _ => Array.Empty<string>()
+    };
 
     public static IReadOnlyList<(string Key, string DisplayName)> GetEdgeDefinitions(Solid3DKind kind) => kind switch
     {
