@@ -342,6 +342,308 @@ public static class FunctionGraphBuilder
         return list;
     }
 
+    public static List<BoardElement> BuildCoordinateGridElements(
+        double axisX, double axisY, double width = 460, double height = 380,
+        bool showNumbers = true, bool showGridLines = true)
+    {
+        var list = new List<BoardElement>();
+        double w = Math.Max(220, width);
+        double h = Math.Max(180, height);
+        double ox = axisX + w * 0.5;
+        double oy = axisY + h * 0.5;
+
+        if (showGridLines)
+        {
+            int nx = (int)Math.Floor((w * 0.5 - 10) / DefaultPxPerUnit);
+            for (int i = -nx; i <= nx; i++)
+            {
+                if (i == 0) continue;
+                double gx = ox + i * DefaultPxPerUnit;
+                list.Add(new ShapeElement
+                {
+                    ShapeKind = ShapeKind.Line,
+                    X = gx, Y = axisY + 8, Width = 1, Height = h - 16,
+                    ControlPoints = { new(gx, axisY + 8), new(gx, axisY + h - 8) },
+                    StrokeColorHex = "#3364748B", StrokeThickness = 0.9
+                });
+            }
+            int ny = (int)Math.Floor((h * 0.5 - 10) / DefaultPxPerUnit);
+            for (int j = -ny; j <= ny; j++)
+            {
+                if (j == 0) continue;
+                double gy = oy - j * DefaultPxPerUnit;
+                list.Add(new ShapeElement
+                {
+                    ShapeKind = ShapeKind.Line,
+                    X = axisX + 8, Y = gy, Width = w - 16, Height = 1,
+                    ControlPoints = { new(axisX + 8, gy), new(axisX + w - 8, gy) },
+                    StrokeColorHex = "#3364748B", StrokeThickness = 0.9
+                });
+            }
+        }
+
+        list.Add(new ShapeElement
+        {
+            ShapeKind = ShapeKind.CoordinateAxis,
+            X = axisX, Y = axisY, Width = w, Height = h,
+            StrokeColorHex = "#FF1E293B", StrokeThickness = 2.2,
+            ShowGridNumbers = showNumbers
+        });
+        return list;
+    }
+
+    public static List<BoardElement> BuildTangentLineElements(
+        string expr, double x0, double axisX, double axisY, double axisW, double axisH,
+        double xRange = 6.0, string colorHex = "#FF059669")
+    {
+        var list = new List<BoardElement>();
+        if (!MathExpressionEvaluator.TryEvaluate(expr, x0, out double y0)) return list;
+        const double h = 1e-4;
+        if (!MathExpressionEvaluator.TryEvaluate(expr, x0 + h, out double yp) ||
+            !MathExpressionEvaluator.TryEvaluate(expr, x0 - h, out double ym)) return list;
+
+        double slope = (yp - ym) / (2 * h);
+        double intercept = y0 - slope * x0;
+
+        double ox = axisX + axisW * 0.5;
+        double oy = axisY + axisH * 0.5;
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 12) / DefaultPxPerUnit);
+        double maxY = (axisH * 0.5 - 12) / DefaultPxPerUnit;
+
+        double lx1 = x0 - 3.0, lx2 = x0 + 3.0;
+        lx1 = Math.Max(-maxX, lx1);
+        lx2 = Math.Min(maxX, lx2);
+        double ly1 = Math.Clamp(slope * lx1 + intercept, -maxY, maxY);
+        double ly2 = Math.Clamp(slope * lx2 + intercept, -maxY, maxY);
+
+        // Recompute clipped x if y was clamped
+        if (Math.Abs(slope) > 1e-6)
+        {
+            lx1 = Math.Clamp((ly1 - intercept) / slope, -maxX, maxX);
+            lx2 = Math.Clamp((ly2 - intercept) / slope, -maxX, maxX);
+        }
+
+        double sx1 = ox + lx1 * DefaultPxPerUnit, sy1 = oy - ly1 * DefaultPxPerUnit;
+        double sx2 = ox + lx2 * DefaultPxPerUnit, sy2 = oy - ly2 * DefaultPxPerUnit;
+        list.Add(new ShapeElement
+        {
+            ShapeKind = ShapeKind.Line,
+            X = Math.Min(sx1, sx2), Y = Math.Min(sy1, sy2),
+            Width = Math.Max(2, Math.Abs(sx2 - sx1)), Height = Math.Max(2, Math.Abs(sy2 - sy1)),
+            ControlPoints = { new(sx1, sy1), new(sx2, sy2) },
+            StrokeColorHex = colorHex, StrokeThickness = 2.4
+        });
+
+        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, x0, y0, "T", colorHex));
+
+        string eq = intercept >= 0
+            ? $"y = {slope:0.##}x + {intercept:0.##}"
+            : $"y = {slope:0.##}x - {Math.Abs(intercept):0.##}";
+        list.Add(new TextElement
+        {
+            X = ox + x0 * DefaultPxPerUnit + 12,
+            Y = oy - y0 * DefaultPxPerUnit + 6,
+            Width = Math.Max(140, eq.Length * 9.5 + 16),
+            Height = 26,
+            Text = eq,
+            FontFamily = "Cambria Math",
+            FontSize = 14,
+            ColorHex = colorHex,
+            BackgroundHex = "#EEFFFFFF",
+            IsBold = true
+        });
+        return list;
+    }
+
+    public static List<BoardElement> BuildAsymptoteElements(
+        bool isVertical, double value, double axisX, double axisY, double axisW, double axisH,
+        string colorHex = "#FFEA580C")
+    {
+        var list = new List<BoardElement>();
+        double ox = axisX + axisW * 0.5;
+        double oy = axisY + axisH * 0.5;
+
+        if (isVertical)
+        {
+            double px = ox + value * DefaultPxPerUnit;
+            list.Add(new ShapeElement
+            {
+                ShapeKind = ShapeKind.DashedLine, IsDashed = true,
+                X = px, Y = axisY + 8, Width = 2, Height = Math.Max(10, axisH - 16),
+                ControlPoints = { new(px, axisY + 8), new(px, axisY + axisH - 8) },
+                StrokeColorHex = colorHex, StrokeThickness = 2.0
+            });
+            list.Add(new TextElement
+            {
+                X = px + 6, Y = axisY + 12, Width = 78, Height = 24,
+                Text = $"x = {value:0.##}", FontSize = 13, IsBold = true,
+                ColorHex = colorHex, BackgroundHex = "#EEFFFFFF"
+            });
+        }
+        else
+        {
+            double py = oy - value * DefaultPxPerUnit;
+            list.Add(new ShapeElement
+            {
+                ShapeKind = ShapeKind.DashedLine, IsDashed = true,
+                X = axisX + 8, Y = py, Width = Math.Max(10, axisW - 16), Height = 2,
+                ControlPoints = { new(axisX + 8, py), new(axisX + axisW - 8, py) },
+                StrokeColorHex = colorHex, StrokeThickness = 2.0
+            });
+            list.Add(new TextElement
+            {
+                X = axisX + 12, Y = py - 24, Width = 78, Height = 24,
+                Text = $"y = {value:0.##}", FontSize = 13, IsBold = true,
+                ColorHex = colorHex, BackgroundHex = "#EEFFFFFF"
+            });
+        }
+        return list;
+    }
+
+    public static List<BoardElement> BuildIntersectionPointsElements(
+        string expr1, string expr2, double axisX, double axisY, double axisW, double axisH,
+        double xRange = 6.0, string colorHex = "#FF7C3AED")
+    {
+        var list = new List<BoardElement>();
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / DefaultPxPerUnit);
+        int steps = 240;
+        double dx = (2 * maxX) / steps;
+        double prevX = -maxX;
+        double? prevDiff = Diff(expr1, expr2, prevX);
+        int found = 0;
+
+        for (int i = 1; i <= steps && found < 6; i++)
+        {
+            double curX = -maxX + i * dx;
+            double? curDiff = Diff(expr1, expr2, curX);
+            if (prevDiff.HasValue && curDiff.HasValue && Math.Abs(prevDiff.Value) < 50 && Math.Abs(curDiff.Value) < 50)
+            {
+                if (prevDiff.Value * curDiff.Value <= 0)
+                {
+                    // Bisection refinement
+                    double lo = prevX, hi = curX, fLo = prevDiff.Value;
+                    for (int k = 0; k < 20; k++)
+                    {
+                        double mid = (lo + hi) * 0.5;
+                        double? fm = Diff(expr1, expr2, mid);
+                        if (!fm.HasValue) break;
+                        if (fLo * fm.Value <= 0) hi = mid;
+                        else { lo = mid; fLo = fm.Value; }
+                    }
+                    double rx = (lo + hi) * 0.5;
+                    if (MathExpressionEvaluator.TryEvaluate(expr1, rx, out double ry))
+                    {
+                        found++;
+                        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, rx, ry, $"I{found}", colorHex));
+                    }
+                }
+            }
+            prevX = curX;
+            prevDiff = curDiff;
+        }
+        return list;
+    }
+
+    public static List<BoardElement> BuildExtremaPointsElements(
+        string expr, double axisX, double axisY, double axisW, double axisH,
+        double xRange = 6.0, string colorHex = "#FFDC2626")
+    {
+        var list = new List<BoardElement>();
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / DefaultPxPerUnit);
+        int steps = 200;
+        double dx = (2 * maxX) / steps;
+        const double h = 1e-4;
+        double? prevD = Deriv(expr, -maxX, h);
+        double prevX = -maxX;
+        int found = 0;
+
+        for (int i = 1; i <= steps && found < 6; i++)
+        {
+            double curX = -maxX + i * dx;
+            double? curD = Deriv(expr, curX, h);
+            if (prevD.HasValue && curD.HasValue && Math.Abs(prevD.Value) < 40 && Math.Abs(curD.Value) < 40)
+            {
+                if (prevD.Value * curD.Value < 0)
+                {
+                    double ex = (prevX + curX) * 0.5;
+                    if (MathExpressionEvaluator.TryEvaluate(expr, ex, out double ey))
+                    {
+                        string lbl = prevD.Value > 0 ? "CĐ" : "CT";
+                        found++;
+                        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, ex, ey, lbl, colorHex));
+                    }
+                }
+            }
+            prevX = curX;
+            prevD = curD;
+        }
+        return list;
+    }
+
+    public static List<BoardElement> BuildShadedAreaElements(
+        string expr, double a, double b, double axisX, double axisY, double axisW, double axisH,
+        string colorHex = "#553B82F6")
+    {
+        var list = new List<BoardElement>();
+        if (a > b) (a, b) = (b, a);
+        double ox = axisX + axisW * 0.5;
+        double oy = axisY + axisH * 0.5;
+        double maxY = (axisH * 0.5 - 12) / DefaultPxPerUnit;
+        int bars = 26;
+        double dx = (b - a) / bars;
+        double area = 0;
+
+        for (int i = 0; i <= bars; i++)
+        {
+            double ux = a + i * dx;
+            if (!MathExpressionEvaluator.TryEvaluate(expr, ux, out double uy)) continue;
+            if (i < bars && MathExpressionEvaluator.TryEvaluate(expr, ux + dx * 0.5, out double um))
+                area += um * dx;
+
+            double clampedY = Math.Clamp(uy, -maxY, maxY);
+            double px = ox + ux * DefaultPxPerUnit;
+            double py = oy - clampedY * DefaultPxPerUnit;
+            if (Math.Abs(py - oy) < 2) continue;
+
+            list.Add(new ShapeElement
+            {
+                ShapeKind = ShapeKind.Line,
+                X = px, Y = Math.Min(py, oy),
+                Width = 2, Height = Math.Max(2, Math.Abs(oy - py)),
+                ControlPoints = { new(px, oy), new(px, py) },
+                StrokeColorHex = colorHex, StrokeThickness = Math.Max(2, (b - a) * DefaultPxPerUnit / bars * 0.65)
+            });
+        }
+
+        double midX = (a + b) * 0.5;
+        list.Add(new TextElement
+        {
+            X = ox + midX * DefaultPxPerUnit - 36,
+            Y = oy + 8,
+            Width = 96, Height = 26,
+            Text = $"S ≈ {area:0.##}",
+            FontSize = 13.5, IsBold = true,
+            ColorHex = "#FF1D4ED8", BackgroundHex = "#EEFFFFFF", Alignment = "Center"
+        });
+        return list;
+    }
+
+    private static double? Diff(string e1, string e2, double x)
+    {
+        if (MathExpressionEvaluator.TryEvaluate(e1, x, out double y1) &&
+            MathExpressionEvaluator.TryEvaluate(e2, x, out double y2))
+            return y1 - y2;
+        return null;
+    }
+
+    private static double? Deriv(string expr, double x, double h)
+    {
+        if (MathExpressionEvaluator.TryEvaluate(expr, x + h, out double yp) &&
+            MathExpressionEvaluator.TryEvaluate(expr, x - h, out double ym))
+            return (yp - ym) / (2 * h);
+        return null;
+    }
+
     private static void SampleAndPlotCurve(
         List<BoardElement> elements,
         string functionExpression,

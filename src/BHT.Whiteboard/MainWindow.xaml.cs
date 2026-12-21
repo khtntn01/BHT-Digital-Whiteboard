@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private bool _isInitializing = true;
     private bool _isUpdatingInspector;
     private System.Windows.Media.Imaging.BitmapSource? _pendingAiImage;
+    private Point _presetDragStart;
     private CasioCalculatorWindow? _casioCalculator;
     private readonly TabletCompanionServer _tabletServer = new();
     private readonly System.Windows.Threading.DispatcherTimer _tabletSyncDebounce = new() { Interval = TimeSpan.FromMilliseconds(220) };
@@ -64,6 +65,7 @@ public partial class MainWindow : Window
             ElementExtraRenderer = ElementVisualRenderer.RenderElement
         };
         _canvasController.SelectionChanged += (_, _) => UpdateSelectionSizeReadout();
+        _canvasController.ShapeCommitted += (_, el) => SwitchToSelectMode(new[] { el });
         _openBoards.Add(new BoardDocument { Title = "Bảng giảng dạy 1" });
         ThemeManager.ApplyTheme(_settingsService.Current.Theme);
 
@@ -1514,9 +1516,9 @@ public partial class MainWindow : Window
         var p2 = new Point(wx + len * 0.5 * Math.Cos(rad), wy + len * 0.5 * Math.Sin(rad));
         var seg = ShapeRenderer.CreateFromDrag(ShapeKind.Line, p1, p2, InkSurface.CurrentColorHex, "#00000000", Math.Max(2.2, InkSurface.CurrentThickness), false);
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, seg, $"Chèn đoạn thẳng góc {deg}°"));
-        _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
         MarkDirty();
+        SwitchToSelectMode(new[] { seg });
         TxtSaveStatus.Text = $"● Đã chèn đoạn thẳng dài {len:0} px nghiêng {deg:0}°";
     }
 
@@ -1563,9 +1565,9 @@ public partial class MainWindow : Window
         BoardElement.AssignGroup(items);
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn góc {deg}°")).ToList();
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn góc {deg}°", cmds));
-        _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
         MarkDirty();
+        SwitchToSelectMode(items);
         TxtSaveStatus.Text = $"● Đã chèn góc {deg:0}° (đã gộp nhóm)";
     }
 
@@ -1578,9 +1580,9 @@ public partial class MainWindow : Window
         te.Width = Math.Max(42, sym.Length * 24 + 16);
         te.Height = 46;
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, $"Chèn ký hiệu {sym}"));
-        _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
         MarkDirty();
+        SwitchToSelectMode(new[] { te });
         TxtSaveStatus.Text = $"● Đã chèn ký hiệu {sym}";
     }
 
@@ -1700,10 +1702,9 @@ public partial class MainWindow : Window
             false);
 
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, shape, "Chèn hình học theo kích thước"));
-        _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
-        UpdateSelectionSizeReadout();
         MarkDirty();
+        SwitchToSelectMode(new[] { shape });
     }
 
     private void BtnInsertNamedPoint_Click(object sender, RoutedEventArgs e)
@@ -1742,9 +1743,9 @@ public partial class MainWindow : Window
         };
         BoardElement.AssignGroup(new BoardElement[] { dot, txt });
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đặt điểm {label}", cmds));
-        _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
         MarkDirty();
+        SwitchToSelectMode(new BoardElement[] { dot, txt });
         TxtSaveStatus.Text = $"● Đã đặt điểm {label} lên bảng";
 
         if (label.Length == 1 && char.IsLetter(label[0]))
@@ -1788,22 +1789,29 @@ public partial class MainWindow : Window
     {
         string expr1 = TxtGraphExpr.Text.Trim();
         string expr2 = TxtGraphExpr2?.Text.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(expr1) && string.IsNullOrWhiteSpace(expr2)) return;
+        string expr3 = TxtGraphExpr3?.Text.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(expr1) && string.IsNullOrWhiteSpace(expr2) && string.IsNullOrWhiteSpace(expr3)) return;
 
         double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
         double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
         double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
         bool showNumbers = ChkGraphAxisNumbers?.IsChecked != false;
+        bool showGrid = ChkGraphGridLines?.IsChecked != false;
 
         var functions = new List<(string Expression, string ColorHex)>();
         if (!string.IsNullOrWhiteSpace(expr1)) functions.Add((expr1, InkSurface.CurrentColorHex));
         if (!string.IsNullOrWhiteSpace(expr2)) functions.Add((expr2, "#FFDC2626"));
+        if (!string.IsNullOrWhiteSpace(expr3)) functions.Add((expr3, "#FF059669"));
 
         GetViewportCenterWorld(out double wx, out double wy);
         double axisX = wx - w / 2.0;
         double axisY = wy - h / 2.0;
-        var items = FunctionGraphBuilder.BuildMultiGraphElements(
-            functions, wx, wy, w, h, xRange, Math.Max(2.5, InkSurface.CurrentThickness), showNumbers);
+
+        var items = new List<BoardElement>();
+        if (showGrid)
+            items.AddRange(FunctionGraphBuilder.BuildCoordinateGridElements(axisX, axisY, w, h, showNumbers, true).Where(el => el is ShapeElement s && s.ShapeKind != ShapeKind.CoordinateAxis));
+        items.AddRange(FunctionGraphBuilder.BuildMultiGraphElements(
+            functions, axisX, axisY, w, h, xRange, Math.Max(2.5, InkSurface.CurrentThickness), showNumbers));
         BoardElement.AssignGroup(items);
 
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr1}")).ToList();
@@ -1818,31 +1826,61 @@ public partial class MainWindow : Window
             GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {expr1}", cmds));
             InkSurface.RefreshElements();
             MarkDirty();
-            TxtSaveStatus.Text = string.IsNullOrWhiteSpace(expr2)
-                ? $"● Đã vẽ đồ thị {expr1}"
-                : $"● Đã vẽ 2 đồ thị {expr1} và {expr2}";
+            SwitchToSelectMode(items);
+            TxtSaveStatus.Text = $"● Đã vẽ {functions.Count} đồ thị trên cùng hệ trục Oxy (đã gộp nhóm)";
         }
+    }
+
+    private void EnsureLastGraphAxis()
+    {
+        if (_hasLastGraphAxis) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        _lastGraphAxisX = wx - _lastGraphAxisW / 2.0;
+        _lastGraphAxisY = wy - _lastGraphAxisH / 2.0;
+        _hasLastGraphAxis = true;
+    }
+
+    private void CommitGroupedGraphAddon(List<BoardElement> items, string actionName, string statusMsg)
+    {
+        if (items.Count == 0)
+        {
+            TxtSaveStatus.Text = $"⚠ Không có kết quả cho thao tác: {actionName}";
+            return;
+        }
+        BoardElement.AssignGroup(items);
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, actionName)).ToList();
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(actionName, cmds));
+        InkSurface.RefreshElements();
+        MarkDirty();
+        SwitchToSelectMode(items);
+        TxtSaveStatus.Text = statusMsg;
+    }
+
+    private void BtnInsertBlankGrid_Click(object sender, RoutedEventArgs e)
+    {
+        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
+        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
+        bool showNumbers = ChkGraphAxisNumbers?.IsChecked != false;
+        bool showGrid = ChkGraphGridLines?.IsChecked != false;
+        GetViewportCenterWorld(out double wx, out double wy);
+        _lastGraphAxisX = wx - w / 2.0;
+        _lastGraphAxisY = wy - h / 2.0;
+        _lastGraphAxisW = w;
+        _lastGraphAxisH = h;
+        _hasLastGraphAxis = true;
+
+        var items = FunctionGraphBuilder.BuildCoordinateGridElements(_lastGraphAxisX, _lastGraphAxisY, w, h, showNumbers, showGrid);
+        CommitGroupedGraphAddon(items, "Chèn lưới tọa độ Oxy", "● Đã chèn lưới tọa độ Oxy trắng (đã gộp nhóm)");
     }
 
     private void BtnPlotGraphPoint_Click(object sender, RoutedEventArgs e)
     {
-        if (!_hasLastGraphAxis)
-        {
-            GetViewportCenterWorld(out double wx, out double wy);
-            _lastGraphAxisX = wx - _lastGraphAxisW / 2.0;
-            _lastGraphAxisY = wy - _lastGraphAxisH / 2.0;
-        }
+        EnsureLastGraphAxis();
         double mx = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 0;
         double my = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 0;
         string lbl = string.IsNullOrWhiteSpace(TxtGraphPtLabel.Text) ? "M" : TxtGraphPtLabel.Text.Trim();
-
         var items = FunctionGraphBuilder.BuildPointMarker(_lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, mx, my, lbl);
-        BoardElement.AssignGroup(items);
-        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Đánh dấu điểm {lbl}")).ToList();
-        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đánh dấu điểm {lbl}", cmds));
-        InkSurface.RefreshElements();
-        MarkDirty();
-        TxtSaveStatus.Text = $"● Đã đánh dấu điểm {lbl}({mx}; {my}) lên đồ thị";
+        CommitGroupedGraphAddon(items, $"Đánh dấu điểm {lbl}", $"● Đã đánh dấu điểm {lbl}({mx}; {my})");
     }
 
     private void BtnInsertGraphTable_Click(object sender, RoutedEventArgs e)
@@ -1851,14 +1889,70 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(expr)) return;
         GetViewportCenterWorld(out double wx, out double wy);
         var items = FunctionGraphBuilder.BuildValueTableElements(expr, -2, 1, 5, wx + 60, wy - 40, InkSurface.CurrentColorHex);
-        if (items.Count == 0) return;
-        BoardElement.AssignGroup(items);
+        CommitGroupedGraphAddon(items, $"Bảng giá trị {expr}", $"● Đã chèn bảng giá trị cho {expr}");
+    }
 
-        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Bảng giá trị {expr}")).ToList();
-        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn bảng giá trị {expr}", cmds));
-        InkSurface.RefreshElements();
-        MarkDirty();
-        TxtSaveStatus.Text = $"● Đã chèn bảng giá trị cho {expr}";
+    private void BtnPlotTangent_Click(object sender, RoutedEventArgs e)
+    {
+        string expr = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr)) return;
+        EnsureLastGraphAxis();
+        double x0 = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 1.0;
+        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
+        var items = FunctionGraphBuilder.BuildTangentLineElements(expr, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        CommitGroupedGraphAddon(items, $"Tiếp tuyến tại x={x0}", $"● Đã vẽ tiếp tuyến của {expr} tại x₀ = {x0}");
+    }
+
+    private void BtnPlotAsymptoteV_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureLastGraphAxis();
+        double x0 = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 1.0;
+        var items = FunctionGraphBuilder.BuildAsymptoteElements(true, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        CommitGroupedGraphAddon(items, $"Tiệm cận đứng x={x0}", $"● Đã vẽ tiệm cận đứng x = {x0}");
+    }
+
+    private void BtnPlotAsymptoteH_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureLastGraphAxis();
+        double y0 = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 1.0;
+        var items = FunctionGraphBuilder.BuildAsymptoteElements(false, y0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        CommitGroupedGraphAddon(items, $"Tiệm cận ngang y={y0}", $"● Đã vẽ tiệm cận ngang y = {y0}");
+    }
+
+    private void BtnPlotIntersections_Click(object sender, RoutedEventArgs e)
+    {
+        string expr1 = TxtGraphExpr.Text.Trim();
+        string expr2 = TxtGraphExpr2?.Text.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(expr1) || string.IsNullOrWhiteSpace(expr2))
+        {
+            TxtSaveStatus.Text = "⚠ Vui lòng nhập cả hàm y₁ và y₂ để tìm giao điểm.";
+            return;
+        }
+        EnsureLastGraphAxis();
+        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
+        var items = FunctionGraphBuilder.BuildIntersectionPointsElements(expr1, expr2, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        CommitGroupedGraphAddon(items, "Giao điểm đồ thị", $"● Đã đánh dấu giao điểm giữa {expr1} và {expr2}");
+    }
+
+    private void BtnPlotExtrema_Click(object sender, RoutedEventArgs e)
+    {
+        string expr1 = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr1)) return;
+        EnsureLastGraphAxis();
+        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
+        var items = FunctionGraphBuilder.BuildExtremaPointsElements(expr1, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        CommitGroupedGraphAddon(items, "Cực trị đồ thị", $"● Đã tìm và đánh dấu cực trị của {expr1}");
+    }
+
+    private void BtnPlotShadedArea_Click(object sender, RoutedEventArgs e)
+    {
+        string expr1 = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr1)) return;
+        EnsureLastGraphAxis();
+        double a = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double pa) ? pa : 0;
+        double b = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double pb) ? pb : 2;
+        var items = FunctionGraphBuilder.BuildShadedAreaElements(expr1, a, b, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        CommitGroupedGraphAddon(items, $"Tô tích phân [{a}; {b}]", $"● Đã tô miền diện tích của {expr1} trên [{a}; {b}]");
     }
 
     private void PhysicsDiagramPreset_Click(object sender, RoutedEventArgs e)
@@ -2333,14 +2427,93 @@ public partial class MainWindow : Window
         MarkDirty();
     }
 
+    private void SwitchToSelectMode(IReadOnlyCollection<BoardElement>? selectItems = null)
+    {
+        if (InkSurface.CurrentTool == ActiveTool.Pen && selectItems == null) return;
+        InkSurface.CurrentTool = ActiveTool.Select;
+        SelectLeftToolToggle(ToolSelect);
+        ShowRightPropertiesFor("Select");
+        _canvasController.Selection.Clear();
+        if (selectItems != null)
+        {
+            foreach (var el in selectItems)
+                _canvasController.Selection.SelectedElementIds.Add(el.Id);
+        }
+        UpdateSelectionSizeReadout();
+        InkSurface.RefreshOverlay();
+    }
+
+    private void PresetBtn_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _presetDragStart = e.GetPosition(this);
+    }
+
+    private void PresetBtn_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed) return;
+        if (sender is not Button btn || btn.Tag is not string payload || string.IsNullOrWhiteSpace(payload)) return;
+
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _presetDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(pos.Y - _presetDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var data = new DataObject("BHT_PRESET", payload);
+        DragDrop.DoDragDrop(btn, data, DragDropEffects.Copy);
+    }
+
+    private void PresetDragHint_Click(object sender, RoutedEventArgs e)
+    {
+        TxtSaveStatus.Text = "✋ Hãy giữ chuột trái và KÉO THẢ hình mẫu này vào đúng vị trí trên bảng viết.";
+    }
+
+    private void DropPresetAtWorldPoint(string payload, double wx, double wy)
+    {
+        int sep = payload.IndexOf(':');
+        if (sep <= 0 || sep >= payload.Length - 1) return;
+        string category = payload[..sep];
+        string name = payload[(sep + 1)..];
+        double scale = SldPhysicsScale?.Value ?? 1.0;
+
+        var items = new List<BoardElement>();
+        if (category == "Solid3D" && Enum.TryParse<Solid3DKind>(name, out var sKind))
+        {
+            items.Add(GeometryAndPhysicsDiagramBuilder.CreateSolid3D(sKind, wx - 110, wy - 110, 1.0, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness)));
+        }
+        else if (category == "Diagram" && Enum.TryParse<DiagramKind>(name, out var dKind))
+        {
+            items.AddRange(GeometryAndPhysicsDiagramBuilder.Build(dKind, wx - 140, wy - 100, scale, InkSurface.CurrentColorHex));
+        }
+        else if (category == "Physics" && Enum.TryParse<PhysicsSymbolKind>(name, out var pKind))
+        {
+            items.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(pKind, wx - 50, wy - 35, scale, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness)));
+        }
+
+        if (items.Count == 0) return;
+        BoardElement.AssignGroup(items);
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Thả mẫu {name}")).ToList();
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Thả mẫu {name}", cmds));
+        InkSurface.RefreshElements();
+        MarkDirty();
+        SwitchToSelectMode(items);
+        TxtSaveStatus.Text = $"● Đã thả mẫu {name} (đã gộp nhóm — kéo để di chuyển hoặc bấm 🔓 Tách nhóm)";
+    }
+
     private void MainWindow_Drop(object sender, DragEventArgs e)
     {
+        var pos = e.GetPosition(InkSurface);
+        InkSurface.Transform.ScreenToWorld(pos.X, pos.Y, out double wx, out double wy);
+
+        if (e.Data.GetDataPresent("BHT_PRESET") && e.Data.GetData("BHT_PRESET") is string payload)
+        {
+            DropPresetAtWorldPoint(payload, wx, wy);
+            e.Handled = true;
+            return;
+        }
+
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         var files = e.Data.GetData(DataFormats.FileDrop) as string[];
         if (files == null || files.Length == 0) return;
-
-        var pos = e.GetPosition(InkSurface);
-        InkSurface.Transform.ScreenToWorld(pos.X, pos.Y, out double wx, out double wy);
 
         foreach (var file in files)
         {
@@ -2804,11 +2977,9 @@ public partial class MainWindow : Window
             GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(resp.ActionSummary, cmds));
             _lastAiDrawnElements = resp.DrawnElements.ToList();
             PanelAiFollowUp.Visibility = Visibility.Visible;
-            // Keep Selection empty after AI draws so no anchor points show unless user chooses Select tool
-            _canvasController.Selection.Clear();
             InkSurface.RefreshElements();
-            UpdateSelectionSizeReadout();
             MarkDirty();
+            SwitchToSelectMode(resp.DrawnElements);
             TxtSaveStatus.Text = $"● AI đã thực hiện: {resp.ActionSummary}";
         }
     }

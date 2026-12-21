@@ -25,6 +25,7 @@ public sealed class BoardCanvasController
     private WorldRect _marqueeRect = WorldRect.Empty;
 
     public event EventHandler? SelectionChanged;
+    public event EventHandler<BoardElement>? ShapeCommitted;
 
     public BoardCanvasController(WhiteboardInkSurface surface)
     {
@@ -221,11 +222,11 @@ public sealed class BoardCanvasController
         {
             if (_previewShape.Width >= 8 || _previewShape.Height >= 8)
             {
-                _surface.UndoRedo.ExecuteCommand(new BHT.Core.UndoRedo.AddElementCommand(_surface.Page, _previewShape, "Vẽ hình học"));
-                // Default: do NOT show selection anchor handles right after drawing; user switches to Select tool to select.
-                Selection.Clear();
+                var committed = _previewShape;
+                _surface.UndoRedo.ExecuteCommand(new BHT.Core.UndoRedo.AddElementCommand(_surface.Page, committed, "Vẽ hình học"));
                 _surface.RefreshElements();
                 SelectionChanged?.Invoke(this, EventArgs.Empty);
+                ShapeCommitted?.Invoke(this, committed);
             }
             _previewShape = null;
         }

@@ -564,16 +564,28 @@
                                 </WrapPanel>
 
                                 <Separator Margin="0,2,0,8"/>
-                                <TextBlock Text="Khối Hình học Không gian 3D (Xoay được):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock Text="Hình học phẳng mẫu (Kéo thả vào bảng):" FontSize="12" FontWeight="SemiBold" Foreground="#FF1D4ED8" Margin="0,0,0,5"/>
                                 <WrapPanel Margin="0,0,0,8">
-                                    <Button Content="📐 Chóp S.ABCD" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidSquareRegular"/>
-                                    <Button Content="📐 Chóp SA⊥đáy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidSquarePerpSA"/>
-                                    <Button Content="🔺 Chóp S.ABC" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="PyramidTriangleRegular"/>
-                                    <Button Content="🧊 Lập phương" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cuboid"/>
-                                    <Button Content="⧍ Lăng trụ Δ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="TriangularPrism"/>
-                                    <Button Content="🔻 Hình nón" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cone"/>
-                                    <Button Content="🛢 Hình trụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Cylinder"/>
-                                    <Button Content="🌐 Hình cầu" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Click="InsertSolid3D_Click" Tag="Sphere"/>
+                                    <Button Content="⊿ Δ vuông + đ.cao" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:RightTriangleAltitude"/>
+                                    <Button Content="△ Δ cân / đều" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:IsoscelesTriangle"/>
+                                    <Button Content="⏢ Hình thang" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:Trapezoid"/>
+                                    <Button Content="▱ Bình hành" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:Parallelogram"/>
+                                    <Button Content="◇ Hình thoi" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:Rhombus"/>
+                                    <Button Content="⭕ (O) + 2 tiếp tuyến" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:CircleWithTangents"/>
+                                    <Button Content="◔ (O) + dây cung" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:CircleWithChord"/>
+                                </WrapPanel>
+
+                                <Separator Margin="0,2,0,8"/>
+                                <TextBlock Text="Khối Không gian 3D (Kéo thả vào bảng):" FontSize="12" FontWeight="SemiBold" Foreground="#FF7C3AED" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="📐 Chóp S.ABCD" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:PyramidSquareRegular"/>
+                                    <Button Content="📐 Chóp SA⊥đáy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:PyramidSquarePerpSA"/>
+                                    <Button Content="🔺 Chóp S.ABC" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:PyramidTriangleRegular"/>
+                                    <Button Content="🧊 Lập phương" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:Cuboid"/>
+                                    <Button Content="⧍ Lăng trụ Δ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:TriangularPrism"/>
+                                    <Button Content="🔻 Hình nón" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:Cone"/>
+                                    <Button Content="🛢 Hình trụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:Cylinder"/>
+                                    <Button Content="🌐 Hình cầu" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="7,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Solid3D:Sphere"/>
                                 </WrapPanel>
 
                                 <Separator Margin="0,2,0,8"/>
@@ -591,21 +603,25 @@
                                 <Slider x:Name="SldInstrumentSize" Minimum="60" Maximum="600" Value="240" ValueChanged="SldInstrumentSize_ValueChanged"/>
                             </StackPanel>
 
-                            <!-- 5. FUNCTION GRAPH PROPERTIES -->
+                            <!-- 5. FUNCTION GRAPH PROPERTIES (Full BHT Draw Graphing Suite) -->
                             <StackPanel x:Name="PropGraph" Visibility="Collapsed">
-                                <TextBlock Text="Hàm số 1 y₁ = f(x):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                                <TextBox x:Name="TxtGraphExpr" Padding="6,4" FontFamily="Consolas" FontSize="13.5" Text="y = x^2" Margin="0,0,0,5"/>
-                                <TextBlock Text="Hàm số 2 y₂ = g(x) (vẽ cùng hệ trục):" FontSize="11.5" Margin="0,0,0,3"/>
-                                <TextBox x:Name="TxtGraphExpr2" Padding="6,4" FontFamily="Consolas" FontSize="13" Text="" Margin="0,0,0,6" ToolTip="Để trống nếu chỉ vẽ 1 hàm số"/>
+                                <TextBlock Text="Hàm số 1 y₁ = f(x):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                                <TextBox x:Name="TxtGraphExpr" Padding="6,3" FontFamily="Consolas" FontSize="13" Text="y = x^2" Margin="0,0,0,4"/>
+                                <TextBlock Text="Hàm số 2 y₂ = g(x) (tùy chọn):" FontSize="11" Margin="0,0,0,2"/>
+                                <TextBox x:Name="TxtGraphExpr2" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text="" Margin="0,0,0,4" ToolTip="Để trống nếu chỉ vẽ 1 hàm số"/>
+                                <TextBlock Text="Hàm số 3 y₃ = h(x) (tùy chọn):" FontSize="11" Margin="0,0,0,2"/>
+                                <TextBox x:Name="TxtGraphExpr3" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text="" Margin="0,0,0,5" ToolTip="Vẽ tối đa 3 hàm trên cùng trục Oxy"/>
                                 <WrapPanel Margin="0,0,0,6">
-                                    <Button Content="y = 2x + 1" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2x + 1"/>
-                                    <Button Content="y = x^2" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = x^2"/>
-                                    <Button Content="y = -0.5x^2 + 3" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = -0.5x^2 + 3"/>
-                                    <Button Content="y = 2/x" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2/x"/>
-                                    <Button Content="y = 2*sin(x)" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = 2*sin(x)"/>
-                                    <Button Content="y = x^3 - 3x" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="PresetGraph_Click" Tag="y = x^3 - 3x"/>
+                                    <Button Content="y = 2x + 1" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2x + 1"/>
+                                    <Button Content="y = x^2" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^2"/>
+                                    <Button Content="y = -0.5x^2 + 3" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = -0.5x^2 + 3"/>
+                                    <Button Content="y = 2/x" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2/x"/>
+                                    <Button Content="y = (x+1)/(x-1)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = (x+1)/(x-1)"/>
+                                    <Button Content="y = 2*sin(x)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2*sin(x)"/>
+                                    <Button Content="y = x^3 - 3x" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^3 - 3x"/>
+                                    <Button Content="y = abs(x)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = abs(x)"/>
                                 </WrapPanel>
-                                <Grid Margin="0,0,0,6">
+                                <Grid Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="6"/>
@@ -630,18 +646,22 @@
                                 </Grid>
                                 <DockPanel Margin="0,0,0,6">
                                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="Phạm vi |x| ≤ " FontSize="11" VerticalAlignment="Center"/>
-                                        <TextBox x:Name="TxtGraphXRange" Width="38" Padding="4,2" Text="6" TextAlignment="Center"/>
+                                        <TextBlock Text="|x| ≤ " FontSize="11" VerticalAlignment="Center"/>
+                                        <TextBox x:Name="TxtGraphXRange" Width="34" Padding="3,2" Text="6" TextAlignment="Center"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Hiện số trục" IsChecked="True" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    <CheckBox x:Name="ChkGraphGridLines" Content="Lưới ô" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Số trục" IsChecked="True" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                                 </DockPanel>
-                                <Button Content="📈 Vẽ đồ thị lên bảng" Style="{StaticResource ActionButtonStyle}" Padding="10,7" Margin="0,0,0,8" Click="BtnPlotGraph_Click"/>
+                                <WrapPanel Margin="0,0,0,6">
+                                    <Button Content="📈 Vẽ đồ thị" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,4,4" FontWeight="SemiBold" Click="BtnPlotGraph_Click"/>
+                                    <Button Content="┼ Chèn lưới Oxy trắng" Style="{StaticResource ActionButtonStyle}" Padding="8,6" Margin="0,0,4,4" Click="BtnInsertBlankGrid_Click"/>
+                                </WrapPanel>
 
-                                <Separator Margin="0,2,0,6"/>
-                                <TextBlock Text="CÔNG CỤ BỔ TRỢ ĐỒ THỊ:" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                <Separator Margin="0,2,0,5"/>
+                                <TextBlock Text="CÔNG CỤ PHÂN TÍCH &amp; CHÚ THÍCH ĐỒ THỊ:" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
                                 <Grid Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="46"/>
+                                        <ColumnDefinition Width="42"/>
                                         <ColumnDefinition Width="4"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="4"/>
@@ -649,75 +669,84 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="Điểm:" FontSize="10.5"/>
-                                        <TextBox x:Name="TxtGraphPtLabel" Padding="4,3" Text="M" TextAlignment="Center"/>
+                                        <TextBox x:Name="TxtGraphPtLabel" Padding="3,2" Text="M" TextAlignment="Center"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Hoành độ x₀:" FontSize="10.5"/>
-                                        <TextBox x:Name="TxtGraphPtX" Padding="4,3" Text="2" TextAlignment="Center"/>
+                                        <TextBlock Text="x₀ / a:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphPtX" Padding="3,2" Text="1" TextAlignment="Center"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="4">
-                                        <TextBlock Text="Tung độ y₀:" FontSize="10.5"/>
-                                        <TextBox x:Name="TxtGraphPtY" Padding="4,3" Text="4" TextAlignment="Center"/>
+                                        <TextBlock Text="y₀ / b:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphPtY" Padding="3,2" Text="2" TextAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>
                                 <WrapPanel>
-                                    <Button Content="📍 Đánh dấu điểm (x₀; y₀)" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnPlotGraphPoint_Click"/>
-                                    <Button Content="📊 Chèn bảng giá trị (x, y)" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnInsertGraphTable_Click"/>
+                                    <Button Content="📍 Điểm (x₀; y₀)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotGraphPoint_Click"/>
+                                    <Button Content="📊 Bảng giá trị" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnInsertGraphTable_Click"/>
+                                    <Button Content="╱ Tiếp tuyến tại x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotTangent_Click"/>
+                                    <Button Content="⋯ Tiệm cận x=x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotAsymptoteV_Click"/>
+                                    <Button Content="⋯ Tiệm cận y=y₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotAsymptoteH_Click"/>
+                                    <Button Content="✦ Giao điểm y₁∩y₂" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotIntersections_Click"/>
+                                    <Button Content="⛰ Cực trị (CĐ/CT)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotExtrema_Click"/>
+                                    <Button Content="▓ Tô tích phân [a;b]" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotShadedArea_Click"/>
                                 </WrapPanel>
                             </StackPanel>
 
-                            <!-- 6. PHYSICS SYMBOLS & DIAGRAMS PROPERTIES (Themed + Presets) -->
+                            <!-- 6. PHYSICS SYMBOLS & DIAGRAMS PROPERTIES (Drag & Drop Presets) -->
                             <StackPanel x:Name="PropPhysics" Visibility="Collapsed">
                                 <TextBlock Text="Tỉ lệ kích thước hình Vật lý:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,2"/>
-                                <DockPanel Margin="0,0,0,8">
+                                <DockPanel Margin="0,0,0,6">
                                     <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="PhysicsScale|-0.1"/>
                                     <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="PhysicsScale|0.1"/>
                                     <TextBlock x:Name="TxtPhysicsScale" DockPanel.Dock="Right" Text="1.0x" Width="38" TextAlignment="Right" FontSize="12" VerticalAlignment="Center"/>
                                     <Slider x:Name="SldPhysicsScale" Minimum="0.5" Maximum="2.2" Value="1.0" ValueChanged="SldPhysicsScale_ValueChanged"/>
                                 </DockPanel>
+                                <Border Background="#FFF0FDF4" BorderBrush="#FF86EFAC" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,0,6">
+                                    <TextBlock Text="✋ Giữ chuột &amp; KÉO THẢ bất kỳ hình mẫu nào vào đúng vị trí trên bảng viết (các phần tự gộp nhóm)." FontSize="10.5" Foreground="#FF166534" TextWrapping="Wrap"/>
+                                </Border>
 
                                 <TextBlock Text="1. Mẫu sơ đồ Vật lý có sẵn:" FontSize="11.5" FontWeight="Bold" Foreground="#FF1D4ED8" Margin="0,0,0,4"/>
                                 <WrapPanel Margin="0,0,0,6">
-                                    <Button Content="⚡ Mạch điện kín" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="CircuitComplete"/>
-                                    <Button Content="🔌 Mạch nối tiếp" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="SeriesCircuit"/>
-                                    <Button Content="🔀 Mạch song song" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="ParallelCircuit"/>
-                                    <Button Content="⚖ Đòn bẩy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="Lever"/>
-                                    <Button Content="⚙ Ròng rọc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="Pulley"/>
-                                    <Button Content="🔆 Khúc xạ AS" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="LightRefraction"/>
-                                    <Button Content="🔎 Tạo ảnh TK" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="LensObjectImage"/>
-                                    <Button Content="🧪 Bình thông nhau" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsDiagramPreset_Click" Tag="CommunicatingVessels"/>
+                                    <Button Content="⚡ Mạch điện kín" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:CircuitComplete"/>
+                                    <Button Content="🔌 Mạch nối tiếp" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:SeriesCircuit"/>
+                                    <Button Content="🔀 Mạch song song" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:ParallelCircuit"/>
+                                    <Button Content="⚖ Đòn bẩy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:Lever"/>
+                                    <Button Content="⚙ Ròng rọc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:Pulley"/>
+                                    <Button Content="🔆 Khúc xạ AS" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:LightRefraction"/>
+                                    <Button Content="🔎 Tạo ảnh TK" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:LensObjectImage"/>
+                                    <Button Content="🧪 Bình thông nhau" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Diagram:CommunicatingVessels"/>
                                 </WrapPanel>
 
                                 <TextBlock Text="2. Chủ đề Điện học:" FontSize="11.5" FontWeight="Bold" Foreground="#FFB45309" Margin="0,0,0,4"/>
                                 <WrapPanel Margin="0,0,0,6">
-                                    <Button Content="🔋 Nguồn Pin" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Battery"/>
-                                    <Button Content="▭ Điện trở R" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Resistor"/>
-                                    <Button Content="🎛 Biến trở" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="VariableResistor"/>
-                                    <Button Content="💡 Bóng đèn" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Lamp"/>
-                                    <Button Content="Ⓐ Ampe kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Ammeter"/>
-                                    <Button Content="Ⓥ Vôn kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Voltmeter"/>
-                                    <Button Content="⏻ Khóa K mở" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Switch"/>
-                                    <Button Content="⏼ Khóa K đóng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="ClosedSwitch"/>
-                                    <Button Content="─ Dây ngang" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="WireHorizontal"/>
-                                    <Button Content="│ Dây dọc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="WireVertical"/>
-                                    <Button Content="➔ Dòng điện I" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="CurrentArrow"/>
+                                    <Button Content="🔋 Nguồn Pin" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Battery"/>
+                                    <Button Content="▭ Điện trở R" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Resistor"/>
+                                    <Button Content="🎛 Biến trở" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:VariableResistor"/>
+                                    <Button Content="💡 Bóng đèn" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Lamp"/>
+                                    <Button Content="Ⓐ Ampe kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Ammeter"/>
+                                    <Button Content="Ⓥ Vôn kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Voltmeter"/>
+                                    <Button Content="⏻ Khóa K mở" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Switch"/>
+                                    <Button Content="⏼ Khóa K đóng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:ClosedSwitch"/>
+                                    <Button Content="─ Dây ngang" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:WireHorizontal"/>
+                                    <Button Content="│ Dây dọc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:WireVertical"/>
+                                    <Button Content="➔ Dòng điện I" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:CurrentArrow"/>
                                 </WrapPanel>
 
                                 <TextBlock Text="3. Chủ đề Quang học:" FontSize="11.5" FontWeight="Bold" Foreground="#FF0F766E" Margin="0,0,0,4"/>
                                 <WrapPanel Margin="0,0,0,6">
-                                    <Button Content="🔍 TK Hội tụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="ConvergingLens"/>
-                                    <Button Content="🔍 TK Phân kỳ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="DivergingLens"/>
-                                    <Button Content="🪞 Gương phẳng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="PlaneMirror"/>
-                                    <Button Content="🔆 Tia sáng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="LightRay"/>
+                                    <Button Content="🔍 TK Hội tụ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:ConvergingLens"/>
+                                    <Button Content="🔍 TK Phân kỳ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:DivergingLens"/>
+                                    <Button Content="🪞 Gương phẳng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:PlaneMirror"/>
+                                    <Button Content="🔆 Tia sáng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:LightRay"/>
                                 </WrapPanel>
 
                                 <TextBlock Text="4. Chủ đề Cơ học:" FontSize="11.5" FontWeight="Bold" Foreground="#FF7C3AED" Margin="0,0,0,4"/>
                                 <WrapPanel>
-                                    <Button Content="📦 Vật nặng m" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="MassBlock"/>
-                                    <Button Content="➔ Vector Lực F" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="ForceVector"/>
-                                    <Button Content="⊿ Mặt phẳng nghiêng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="InclinedPlane"/>
-                                    <Button Content="⚖ Lực kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Dynamometer"/>
-                                    <Button Content="▲ Điểm tựa O" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Click="PhysicsSymbol_Click" Tag="Fulcrum"/>
+                                    <Button Content="📦 Vật nặng m" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:MassBlock"/>
+                                    <Button Content="➔ Vector Lực F" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:ForceVector"/>
+                                    <Button Content="⊿ Mặt phẳng nghiêng" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:InclinedPlane"/>
+                                    <Button Content="⚖ Lực kế" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Dynamometer"/>
+                                    <Button Content="▲ Điểm tựa O" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Padding="6,4" Cursor="SizeAll" PreviewMouseLeftButtonDown="PresetBtn_PreviewMouseDown" PreviewMouseMove="PresetBtn_PreviewMouseMove" Click="PresetDragHint_Click" Tag="Physics:Fulcrum"/>
                                 </WrapPanel>
                             </StackPanel>
 
