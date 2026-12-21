@@ -43,9 +43,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     // Multi-touch manipulation tracking
     private bool _isManipulating;
 
-    // Live remote strokes streamed from a wireless tablet companion
-    private readonly Dictionary<Guid, StrokeData> _remoteLiveStrokes = new();
-
     // External rendering & snap hooks (e.g., Shapes, PDF/Images, Geometry Tools, Selection Boxes, AI Preview)
     public Action<DrawingContext, InfiniteCanvasTransform, int>? CustomUnderlayRenderer { get; set; }
     public Action<DrawingContext, InfiniteCanvasTransform>? CustomOverlayRenderer { get; set; }
@@ -78,7 +75,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     public event EventHandler<StrokeData>? StrokeCommitted;
     public event EventHandler<IReadOnlyList<InkPoint>>? LassoCompleted;
     public event EventHandler? BoardContentModified;
-    public event EventHandler? SurfaceVisualUpdated;
 
     public WhiteboardInkSurface()
     {
@@ -109,11 +105,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             bool keepAlive = _laserManager.PruneExpired();
             RenderOverlay();
-            if (!keepAlive)
-            {
-                _laserTimer.Stop();
-                SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-            }
+            if (!keepAlive) _laserTimer.Stop();
         };
 
         SizeChanged += (_, _) => RedrawAll();
@@ -144,28 +136,21 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         RenderBakedStrokes();
         RenderLiveStroke();
         RenderOverlay();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshElements()
     {
         RenderUnderlayElements();
         RenderOverlay();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshBakedStrokes()
     {
         RenderBakedStrokes();
         RenderOverlay();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
-    public void RefreshOverlay()
-    {
-        RenderOverlay();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-    }
+    public void RefreshOverlay() => RenderOverlay();
 
     public void ZoomBy(double factor, Point? screenAnchor = null)
     {
@@ -542,7 +527,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
             _laserManager.BeginTrail(pt, CurrentColorHex, CurrentThickness);
             if (!_laserTimer.IsEnabled) _laserTimer.Start();
             RenderOverlay();
-            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -557,7 +541,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         };
         _activeStroke.Points.Add(pt);
         RenderLiveStroke();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     private void ContinueInkStroke(Point screenPt, float pressure, float tiltX, float tiltY, double ts)
@@ -575,7 +558,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             _laserManager.AddPoint(pt);
             RenderOverlay();
-            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -585,7 +567,6 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             _activeStroke.Points.Add(pt);
             RenderLiveStroke();
-            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -800,133 +781,12 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     private void RenderLiveStroke()
     {
         using var dc = _liveStrokeVisual.RenderOpen();
-        bool hasLocal = _activeStroke != null && _activeStroke.Points.Count > 0;
-        bool hasRemote = _remoteLiveStrokes.Count > 0;
-        if (!hasLocal && !hasRemote) return;
+        if (_activeStroke == null || _activeStroke.Points.Count == 0) return;
 
         var matrix = new Matrix(_transform.Zoom, 0, 0, _transform.Zoom, _transform.PanX, _transform.PanY);
         dc.PushTransform(new MatrixTransform(matrix));
-        if (hasLocal)
-            StrokeGeometryBuilder.DrawStroke(dc, _activeStroke!);
-        foreach (var rs in _remoteLiveStrokes.Values)
-        {
-            if (rs.Points.Count > 0)
-                StrokeGeometryBuilder.DrawStroke(dc, rs);
-        }
+        StrokeGeometryBuilder.DrawStroke(dc, _activeStroke);
         dc.Pop();
-    }
-
-    public WorldRect GetVisibleWorldBounds()
-    {
-        double w = ActualWidth > 10 ? ActualWidth : 1280;
-        double h = ActualHeight > 10 ? ActualHeight : 720;
-        _transform.ScreenToWorld(0, 0, out double left, out double top);
-        _transform.ScreenToWorld(w, h, out double right, out double bottom);
-        return new WorldRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
-    }
-
-    public void BeginRemoteStroke(StrokeData stroke)
-    {
-        stroke.Points.RemoveAll(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y));
-        if (stroke.Points.Count == 0) return;
-        _remoteLiveStrokes[stroke.Id] = stroke;
-        RenderLiveStroke();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void AppendRemoteStrokePoints(Guid strokeId, IReadOnlyList<InkPoint> points)
-    {
-        if (!_remoteLiveStrokes.TryGetValue(strokeId, out var stroke)) return;
-        bool added = false;
-        foreach (var pt in points)
-        {
-            if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y)) continue;
-            // Reject corrupted digitizer/network jump spikes (> 500 world units in < 40 ms)
-            if (stroke.Points.Count > 0)
-            {
-                var prev = stroke.Points[^1];
-                double dist = prev.DistanceTo(pt);
-                double dt = pt.TimestampMs - prev.TimestampMs;
-                if (dist > 500.0 && dt >= 0 && dt < 45.0)
-                    continue;
-            }
-            stroke.Points.Add(pt);
-            added = true;
-        }
-        if (!added) return;
-        RenderLiveStroke();
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void CancelRemoteStroke(Guid strokeId)
-    {
-        if (_remoteLiveStrokes.Remove(strokeId))
-        {
-            RenderLiveStroke();
-            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public void CommitRemoteStroke(Guid strokeId)
-    {
-        if (!_remoteLiveStrokes.Remove(strokeId, out var stroke)) return;
-        if (stroke.Points.Count == 0)
-        {
-            RenderLiveStroke();
-            return;
-        }
-        _undoRedo.ExecuteCommand(new AddStrokeCommand(_page, stroke));
-        RenderBakedStrokes();
-        RenderLiveStroke();
-        StrokeCommitted?.Invoke(this, stroke);
-        BoardContentModified?.Invoke(this, EventArgs.Empty);
-        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
-    }
-
-    public bool EraseAtWorldPoint(double wx, double wy, double worldRadius, bool wholeStroke = false)
-    {
-        var res = wholeStroke
-            ? PartialEraserEngine.EraseWholeStrokes(_page, wx, wy, worldRadius)
-            : PartialEraserEngine.ErasePartial(_page, wx, wy, worldRadius);
-        if (!res.HasChanges) return false;
-
-        _undoRedo.ExecuteCommand(new ReplaceStrokesCommand(
-            _page, res.Removed, res.Added, wholeStroke ? "Tẩy nét (Tablet)" : "Tẩy một phần (Tablet)"));
-        RenderBakedStrokes();
-        BoardContentModified?.Invoke(this, EventArgs.Empty);
-        return true;
-    }
-
-    public byte[] RenderSnapshotJpeg(out WorldRect visibleWorldBounds, int maxWidth = 1440, int quality = 82)
-    {
-        visibleWorldBounds = GetVisibleWorldBounds();
-        int aw = Math.Max(64, (int)Math.Round(ActualWidth > 10 ? ActualWidth : 1280));
-        int ah = Math.Max(64, (int)Math.Round(ActualHeight > 10 ? ActualHeight : 720));
-
-        double scale = aw > maxWidth ? (double)maxWidth / aw : 1.0;
-        int tw = Math.Max(64, (int)Math.Round(aw * scale));
-        int th = Math.Max(64, (int)Math.Round(ah * scale));
-        double dpi = 96.0 * scale;
-
-        // Render the 5 layered DrawingVisuals directly at exact DPI instead of VisualBrush(this)
-        // so the tablet always gets a pixel-identical mirror regardless of Windows DPI scaling.
-        var baseVisual = new DrawingVisual();
-        using (var dc = baseVisual.RenderOpen())
-            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, aw, ah));
-
-        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, dpi, dpi, PixelFormats.Pbgra32);
-        rtb.Render(baseVisual);
-        rtb.Render(_backgroundVisual);
-        rtb.Render(_underlayElementsVisual);
-        rtb.Render(_bakedStrokesVisual);
-        rtb.Render(_liveStrokeVisual);
-        rtb.Render(_overlayVisual);
-
-        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 45, 95) };
-        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
-        using var ms = new System.IO.MemoryStream();
-        encoder.Save(ms);
-        return ms.ToArray();
     }
 
     private void RenderOverlay()

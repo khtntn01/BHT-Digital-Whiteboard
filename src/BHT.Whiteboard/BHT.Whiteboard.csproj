@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -26,10 +26,6 @@
 
   <ItemGroup>
     <Resource Include="Assets\vietqr_bui_hoang_thuan.png" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 
 </Project>
