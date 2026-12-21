@@ -279,7 +279,8 @@ public static class ShapeRenderer
             if (kind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
             {
                 double ang = Math.Atan2(y2 - y1, x2 - x1);
-                double snapped = Math.Round(ang / (Math.PI / 4)) * (Math.PI / 4);
+                // Snap every 15° (0°, 15°, 30°, 45°, 60°, 75°, 90°...) when holding Shift
+                double snapped = Math.Round(ang / (Math.PI / 12)) * (Math.PI / 12);
                 double len = Math.Sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
                 x2 = x1 + len * Math.Cos(snapped);
                 y2 = y1 + len * Math.Sin(snapped);

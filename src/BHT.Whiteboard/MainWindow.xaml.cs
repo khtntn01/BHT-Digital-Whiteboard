@@ -530,14 +530,44 @@ public partial class MainWindow : Window
         if (e.Key == Key.F11) { ToggleFullscreen(); return; }
         if (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase) return;
 
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) BtnUndo_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) BtnRedo_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S) BtnSaveDoc_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O) BtnOpenDoc_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C) BtnCopy_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.X) BtnCut_Click(sender, e);
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.V) BtnPaste_Click(sender, e);
-        else if (e.Key == Key.Delete) BtnDeleteSelection_Click(sender, e);
+        var mods = Keyboard.Modifiers;
+        if (mods == ModifierKeys.Control && e.Key == Key.Z) { BtnUndo_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.Y) { BtnRedo_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.S) { BtnSaveDoc_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.O) { BtnOpenDoc_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.C) { BtnCopy_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.X) { BtnCut_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.V) { BtnPaste_Click(sender, e); return; }
+        if (mods == ModifierKeys.Control && e.Key == Key.G) { BtnGroupSelection_Click(sender, e); return; }
+        if (mods == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.G) { BtnUngroupSelection_Click(sender, e); return; }
+        if (e.Key == Key.Delete) { BtnDeleteSelection_Click(sender, e); return; }
+
+        if (mods != ModifierKeys.None) return;
+        switch (e.Key)
+        {
+            case Key.P: HorizontalTool_Click(ToolPen, e); break;
+            case Key.E: HorizontalTool_Click(ToolEraser, e); break;
+            case Key.S: HorizontalTool_Click(ToolSelect, e); break;
+            case Key.L: ActivateQuickShapeShortcut(ShapeKind.Line, "Đường thẳng"); break;
+            case Key.D: ActivateQuickShapeShortcut(ShapeKind.DashedLine, "Đường nét đứt"); break;
+            case Key.A: ActivateQuickShapeShortcut(ShapeKind.Arrow, "Mũi tên"); break;
+            case Key.C: ActivateQuickShapeShortcut(ShapeKind.Circle, "Đường tròn"); break;
+            case Key.R: ActivateQuickShapeShortcut(ShapeKind.Rectangle, "Hình chữ nhật"); break;
+            case Key.T: ActivateQuickShapeShortcut(ShapeKind.Triangle, "Tam giác"); break;
+        }
+    }
+
+    private void ActivateQuickShapeShortcut(ShapeKind kind, string label)
+    {
+        CloseAllPopups();
+        _canvasController.ActiveShapeKind = kind;
+        _canvasController.Selection.Clear();
+        InkSurface.CurrentTool = ActiveTool.Shape;
+        SelectLeftToolToggle(ToolShape);
+        ShowRightPropertiesFor("Geometry");
+        SyncGeometryToolHighlights();
+        InkSurface.RefreshOverlay();
+        TxtSaveStatus.Text = $"● Công cụ nhanh: {label} (giữ Shift để khóa góc 15° / hình đều)";
     }
 
     private void HorizontalTool_Click(object sender, RoutedEventArgs e)
@@ -1031,6 +1061,8 @@ public partial class MainWindow : Window
                 SelShapeProps.Visibility = Visibility.Visible;
                 TxtSelShapeLabel.Text = $"THUỘC TÍNH HÌNH ({sh.ShapeKind})";
                 SldSelShapeThickness.Value = Math.Clamp(sh.StrokeThickness, 1, 16);
+                SldSelShapeAngle.Value = Math.Clamp(sh.RotationDegrees, -180, 180);
+                TxtSelShapeAngleVal.Text = $"{Math.Round(sh.RotationDegrees)}°";
                 ChkSelShapeDashed.IsChecked = sh.IsDashed || sh.ShapeKind == ShapeKind.DashedLine;
                 ChkSelAxisNumbers.Visibility = sh.ShapeKind == ShapeKind.CoordinateAxis ? Visibility.Visible : Visibility.Collapsed;
                 ChkSelAxisNumbers.IsChecked = sh.ShowGridNumbers;
@@ -1303,6 +1335,9 @@ public partial class MainWindow : Window
             case "ShapeThick":
                 SldSelShapeThickness.Value = Math.Clamp(SldSelShapeThickness.Value + delta, SldSelShapeThickness.Minimum, SldSelShapeThickness.Maximum);
                 break;
+            case "ShapeAngle":
+                SldSelShapeAngle.Value = Math.Clamp(SldSelShapeAngle.Value + delta, SldSelShapeAngle.Minimum, SldSelShapeAngle.Maximum);
+                break;
             case "StrokeThick":
                 SldSelStrokeThickness.Value = Math.Clamp(SldSelStrokeThickness.Value + delta, SldSelStrokeThickness.Minimum, SldSelStrokeThickness.Maximum);
                 break;
@@ -1328,6 +1363,8 @@ public partial class MainWindow : Window
             "ShapeH" => TxtShapeH,
             "GraphW" => TxtGraphW,
             "GraphH" => TxtGraphH,
+            "AngleLen" => TxtAngleLen,
+            "AngleDeg" => TxtAngleDeg,
             _ => null
         };
         if (target == null) return;
@@ -1421,15 +1458,130 @@ public partial class MainWindow : Window
     private void SelShapeProp_Changed(object sender, RoutedEventArgs e)
     {
         if (!CanApplyInspectorChanges()) return;
+        double ang = Math.Round(SldSelShapeAngle.Value, 1);
+        if (TxtSelShapeAngleVal != null) TxtSelShapeAngleVal.Text = $"{ang:0}°";
         foreach (var sh in ActivePage.Elements.OfType<ShapeElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
         {
             sh.StrokeThickness = Math.Round(SldSelShapeThickness.Value, 1);
+            sh.RotationDegrees = ang;
             sh.IsDashed = ChkSelShapeDashed.IsChecked == true;
             if (sh.ShapeKind == ShapeKind.CoordinateAxis)
                 sh.ShowGridNumbers = ChkSelAxisNumbers.IsChecked == true;
         }
         InkSurface.RefreshElements();
         MarkDirty();
+    }
+
+    private void SelShapeAnglePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges() || sender is not Button b) return;
+        if (double.TryParse(b.Tag?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double deg))
+            SldSelShapeAngle.Value = Math.Clamp(deg, -180, 180);
+    }
+
+    private void BtnGroupSelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (_canvasController == null || !_canvasController.Selection.HasSelection) return;
+        if (_canvasController.Selection.GroupSelected(ActivePage) != null)
+        {
+            InkSurface.RefreshOverlay();
+            MarkDirty();
+            TxtSaveStatus.Text = "● Đã gộp nhóm các đối tượng đang chọn (Ctrl+Shift+G để tách)";
+        }
+    }
+
+    private void BtnUngroupSelection_Click(object sender, RoutedEventArgs e)
+    {
+        if (_canvasController == null || !_canvasController.Selection.HasSelection) return;
+        int n = _canvasController.Selection.UngroupSelected(ActivePage);
+        if (n > 0)
+        {
+            _canvasController.Selection.Clear();
+            InkSurface.RefreshOverlay();
+            UpdateSelectionSizeReadout();
+            MarkDirty();
+            TxtSaveStatus.Text = $"● Đã tách {n} thành phần khỏi nhóm — giờ bạn có thể chọn/chỉnh từng phần riêng.";
+        }
+    }
+
+    private void BtnInsertAngleLine_Click(object sender, RoutedEventArgs e)
+    {
+        double len = double.TryParse(TxtAngleLen.Text, System.Globalization.CultureInfo.InvariantCulture, out double l) ? Math.Clamp(l, 20, 1200) : 180;
+        double deg = double.TryParse(TxtAngleDeg.Text, System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 60;
+        double rad = -deg * Math.PI / 180.0; // standard math CCW angle from positive Ox
+        GetViewportCenterWorld(out double wx, out double wy);
+        var p1 = new Point(wx - len * 0.5 * Math.Cos(rad), wy - len * 0.5 * Math.Sin(rad));
+        var p2 = new Point(wx + len * 0.5 * Math.Cos(rad), wy + len * 0.5 * Math.Sin(rad));
+        var seg = ShapeRenderer.CreateFromDrag(ShapeKind.Line, p1, p2, InkSurface.CurrentColorHex, "#00000000", Math.Max(2.2, InkSurface.CurrentThickness), false);
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, seg, $"Chèn đoạn thẳng góc {deg}°"));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chèn đoạn thẳng dài {len:0} px nghiêng {deg:0}°";
+    }
+
+    private void BtnInsertAngleFigure_Click(object sender, RoutedEventArgs e)
+    {
+        double len = double.TryParse(TxtAngleLen.Text, System.Globalization.CultureInfo.InvariantCulture, out double l) ? Math.Clamp(l, 50, 800) : 180;
+        double deg = double.TryParse(TxtAngleDeg.Text, System.Globalization.CultureInfo.InvariantCulture, out double d) ? Math.Clamp(d, 5, 355) : 60;
+        double rad = -deg * Math.PI / 180.0;
+        GetViewportCenterWorld(out double wx, out double wy);
+        var o = new Point(wx - len * 0.35, wy + len * 0.2);
+        var pA = new Point(o.X + len, o.Y);
+        var pB = new Point(o.X + len * Math.Cos(rad), o.Y + len * Math.Sin(rad));
+
+        var ray1 = ShapeRenderer.CreateFromDrag(ShapeKind.Arrow, o, pA, InkSurface.CurrentColorHex, "#00000000", Math.Max(2.2, InkSurface.CurrentThickness), false);
+        var ray2 = ShapeRenderer.CreateFromDrag(ShapeKind.Arrow, o, pB, InkSurface.CurrentColorHex, "#00000000", Math.Max(2.2, InkSurface.CurrentThickness), false);
+
+        double arcR = Math.Min(48, len * 0.35);
+        var arc = new ShapeElement
+        {
+            ShapeKind = ShapeKind.CircularArc,
+            X = o.X - arcR,
+            Y = o.Y - arcR,
+            Width = arcR * 2,
+            Height = arcR * 2,
+            ArcStartAngle = -deg,
+            ArcSweepAngle = deg,
+            StrokeColorHex = "#FFDC2626",
+            StrokeThickness = 2.0
+        };
+        double midRad = -deg * 0.5 * Math.PI / 180.0;
+        var label = new TextElement
+        {
+            Text = $"{deg:0}°",
+            X = o.X + (arcR + 12) * Math.Cos(midRad) - 10,
+            Y = o.Y + (arcR + 12) * Math.Sin(midRad) - 12,
+            Width = 58,
+            Height = 26,
+            FontSize = 16,
+            IsBold = true,
+            ColorHex = "#FFDC2626"
+        };
+
+        var items = new BoardElement[] { ray1, ray2, arc, label };
+        BoardElement.AssignGroup(items);
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn góc {deg}°")).ToList();
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn góc {deg}°", cmds));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chèn góc {deg:0}° (đã gộp nhóm)";
+    }
+
+    private void BtnInsertSymbol_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string sym) return;
+        GetViewportCenterWorld(out double wx, out double wy);
+        var te = MediaImportService.CreateTextElement(sym, wx, wy, InkSurface.CurrentColorHex, 30, "Segoe UI Symbol");
+        te.IsBold = true;
+        te.Width = Math.Max(42, sym.Length * 24 + 16);
+        te.Height = 46;
+        GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, $"Chèn ký hiệu {sym}"));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã chèn ký hiệu {sym}";
     }
 
     private void SelTextContent_TextChanged(object sender, TextChangedEventArgs e)
@@ -1588,6 +1740,7 @@ public partial class MainWindow : Window
             new AddElementCommand(ActivePage, dot, $"Đặt điểm {label}"),
             new AddElementCommand(ActivePage, txt, $"Nhãn điểm {label}")
         };
+        BoardElement.AssignGroup(new BoardElement[] { dot, txt });
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đặt điểm {label}", cmds));
         _canvasController.Selection.Clear();
         InkSurface.RefreshElements();
@@ -1651,6 +1804,7 @@ public partial class MainWindow : Window
         double axisY = wy - h / 2.0;
         var items = FunctionGraphBuilder.BuildMultiGraphElements(
             functions, wx, wy, w, h, xRange, Math.Max(2.5, InkSurface.CurrentThickness), showNumbers);
+        BoardElement.AssignGroup(items);
 
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr1}")).ToList();
         if (cmds.Count > 0)
@@ -1683,6 +1837,7 @@ public partial class MainWindow : Window
         string lbl = string.IsNullOrWhiteSpace(TxtGraphPtLabel.Text) ? "M" : TxtGraphPtLabel.Text.Trim();
 
         var items = FunctionGraphBuilder.BuildPointMarker(_lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, mx, my, lbl);
+        BoardElement.AssignGroup(items);
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Đánh dấu điểm {lbl}")).ToList();
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đánh dấu điểm {lbl}", cmds));
         InkSurface.RefreshElements();
@@ -1697,6 +1852,7 @@ public partial class MainWindow : Window
         GetViewportCenterWorld(out double wx, out double wy);
         var items = FunctionGraphBuilder.BuildValueTableElements(expr, -2, 1, 5, wx + 60, wy - 40, InkSurface.CurrentColorHex);
         if (items.Count == 0) return;
+        BoardElement.AssignGroup(items);
 
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Bảng giá trị {expr}")).ToList();
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn bảng giá trị {expr}", cmds));
@@ -1713,6 +1869,7 @@ public partial class MainWindow : Window
         GetViewportCenterWorld(out double wx, out double wy);
         double scale = SldPhysicsScale?.Value ?? 1.0;
         var items = GeometryAndPhysicsDiagramBuilder.Build(kind, wx, wy, scale, InkSurface.CurrentColorHex);
+        BoardElement.AssignGroup(items);
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn sơ đồ {kind}")).ToList();
         if (cmds.Count > 0)
         {
@@ -1738,6 +1895,7 @@ public partial class MainWindow : Window
         GetViewportCenterWorld(out double wx, out double wy);
         double scale = SldPhysicsScale?.Value ?? 1.0;
         var items = PhysicsDiagramBuilder.BuildPhysicsSymbol(kind, wx, wy, scale, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness));
+        BoardElement.AssignGroup(items);
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Chèn hình Vật lý ({kind})")).ToList();
         if (cmds.Count > 0)
         {
@@ -2641,6 +2799,7 @@ public partial class MainWindow : Window
         TxtAiReply.Text = resp.AnswerText;
         if (resp.DrawnElements.Count > 0)
         {
+            BoardElement.AssignGroup(resp.DrawnElements);
             var cmds = resp.DrawnElements.Select(el => new AddElementCommand(ActivePage, el, resp.ActionSummary)).ToList();
             GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(resp.ActionSummary, cmds));
             _lastAiDrawnElements = resp.DrawnElements.ToList();
@@ -2671,6 +2830,7 @@ public partial class MainWindow : Window
 
         if (resp.DrawnElements.Count > 0)
         {
+            BoardElement.AssignGroup(resp.DrawnElements);
             var toRemove = ActivePage.Elements.Where(x => _lastAiDrawnElements.Any(old => old.Id == x.Id)).ToList();
             var cmds = new List<IUndoableCommand>();
             if (toRemove.Count > 0)

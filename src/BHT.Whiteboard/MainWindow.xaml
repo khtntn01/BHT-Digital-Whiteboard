@@ -340,7 +340,24 @@
                                         <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="ShapeThick|0.5"/>
                                         <Slider x:Name="SldSelShapeThickness" Minimum="1" Maximum="16" Value="3" ValueChanged="SelShapeProp_Changed"/>
                                     </DockPanel>
-                                    <CheckBox x:Name="ChkSelShapeDashed" Content="Đường nét đứt" Margin="0,4,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                    <DockPanel Margin="0,4,0,1">
+                                        <TextBlock x:Name="TxtSelShapeAngleVal" DockPanel.Dock="Right" Text="0°" Width="42" TextAlignment="Right" FontSize="11"/>
+                                        <TextBlock Text="Góc xoay / nghiêng (°):" FontSize="11"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="ShapeAngle|-1"/>
+                                        <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="ShapeAngle|1"/>
+                                        <Slider x:Name="SldSelShapeAngle" Minimum="-180" Maximum="180" Value="0" ValueChanged="SelShapeProp_Changed"/>
+                                    </DockPanel>
+                                    <WrapPanel Margin="0,4,0,4">
+                                        <Button Content="0°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="0"/>
+                                        <Button Content="30°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="30"/>
+                                        <Button Content="45°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="45"/>
+                                        <Button Content="60°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="60"/>
+                                        <Button Content="90°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="90"/>
+                                        <Button Content="180°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="180"/>
+                                    </WrapPanel>
+                                    <CheckBox x:Name="ChkSelShapeDashed" Content="Đường nét đứt" Margin="0,2,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                     <CheckBox x:Name="ChkSelAxisNumbers" Content="Hiện số trên trục Oxy" Visibility="Collapsed" Margin="0,2,0,0" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                 </StackPanel>
 
@@ -418,6 +435,10 @@
 
                                 <Separator Margin="0,2,0,6"/>
                                 <WrapPanel Margin="0,0,0,4">
+                                    <Button x:Name="BtnGroupSelection" Content="📦 Gộp nhóm (Ctrl+G)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnGroupSelection_Click"/>
+                                    <Button x:Name="BtnUngroupSelection" Content="🔓 Tách nhóm" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnUngroupSelection_Click" ToolTip="Tách các thành phần trong hình để chỉnh sửa/di chuyển rời (Ctrl+Shift+G)"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,4">
                                     <Button Content="✂ Cắt" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnCut_Click"/>
                                     <Button Content="📋 Chép" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnCopy_Click"/>
                                     <Button Content="📌 Dán" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnPaste_Click"/>
@@ -469,10 +490,78 @@
                                     </StackPanel>
                                 </Grid>
                                 <Button Content="➕ Chèn hình theo kích thước này" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,6" Click="BtnInsertSizedShape_Click"/>
-                                <DockPanel Margin="0,0,0,10">
+                                <DockPanel Margin="0,0,0,8">
                                     <TextBox x:Name="TxtPointLabel" DockPanel.Dock="Left" Width="46" Padding="4,3" Text="A" TextAlignment="Center" Margin="0,0,6,0" ToolTip="Tên điểm cần đặt"/>
                                     <Button Content="📍 Đặt điểm lên bảng" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Click="BtnInsertNamedPoint_Click"/>
                                 </DockPanel>
+
+                                <Border Background="#FFEFF6FF" BorderBrush="#FFBFDBFE" BorderThickness="1" CornerRadius="6" Padding="7,5" Margin="0,0,0,8">
+                                    <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="#FF1E40AF"
+                                               Text="⌨ Phím tắt nhanh: L Đường thẳng • D Nét đứt • C Đường tròn • A Mũi tên • R Chữ nhật • T Tam giác • P Bút • E Tẩy • S Chọn • Giữ Shift để kẻ thẳng/khóa góc 15°."/>
+                                </Border>
+
+                                <TextBlock Text="Vẽ đoạn thẳng / góc chuẩn theo số đo:" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Độ dài (px):" FontSize="11"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="AngleLen|-10"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="AngleLen|10"/>
+                                            <TextBox x:Name="TxtAngleLen" Padding="4,3" Text="180" TextAlignment="Center"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Góc (°):" FontSize="11"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="AngleDeg|-5"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="AngleDeg|5"/>
+                                            <TextBox x:Name="TxtAngleDeg" Padding="4,3" Text="60" TextAlignment="Center"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Grid>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="╱ Chèn đoạn thẳng α°" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnInsertAngleLine_Click"/>
+                                    <Button Content="∠ Chèn góc α° (2 tia)" Style="{StaticResource ActionButtonStyle}" Padding="7,4" Margin="0,0,4,4" Click="BtnInsertAngleFigure_Click"/>
+                                </WrapPanel>
+
+                                <TextBlock Text="Ký hiệu Toán &amp; Hình học (bấm để chèn):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="⊥" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="⊥"/>
+                                    <Button Content="∥" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∥"/>
+                                    <Button Content="∠" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∠"/>
+                                    <Button Content="°" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="°"/>
+                                    <Button Content="△" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="△"/>
+                                    <Button Content="≅" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≅"/>
+                                    <Button Content="∽" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∽"/>
+                                    <Button Content="≡" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≡"/>
+                                    <Button Content="∈" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∈"/>
+                                    <Button Content="∉" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∉"/>
+                                    <Button Content="⊂" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="⊂"/>
+                                    <Button Content="∪" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∪"/>
+                                    <Button Content="∩" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∩"/>
+                                    <Button Content="∅" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∅"/>
+                                    <Button Content="⇒" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="⇒"/>
+                                    <Button Content="⇔" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="⇔"/>
+                                    <Button Content="π" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="π"/>
+                                    <Button Content="α" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="α"/>
+                                    <Button Content="β" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="β"/>
+                                    <Button Content="γ" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="γ"/>
+                                    <Button Content="θ" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="θ"/>
+                                    <Button Content="φ" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="φ"/>
+                                    <Button Content="Δ" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="Δ"/>
+                                    <Button Content="Ω" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="Ω"/>
+                                    <Button Content="≤" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≤"/>
+                                    <Button Content="≥" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≥"/>
+                                    <Button Content="≠" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≠"/>
+                                    <Button Content="≈" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="≈"/>
+                                    <Button Content="∞" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="∞"/>
+                                    <Button Content="√" Style="{StaticResource ActionButtonStyle}" Width="30" Padding="2,3" Margin="0,0,3,3" FontWeight="Bold" Click="BtnInsertSymbol_Click" Tag="√"/>
+                                </WrapPanel>
 
                                 <Separator Margin="0,2,0,8"/>
                                 <TextBlock Text="Khối Hình học Không gian 3D (Xoay được):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>

@@ -22,11 +22,21 @@ public abstract class BoardElement
     public int ZIndex { get; set; }
     public int RevealOrder { get; set; }
     public bool IsLocked { get; set; }
+    public Guid? GroupId { get; set; }
 
     [JsonIgnore]
     public WorldRect Bounds => new(X, Y, Width, Height);
 
     public abstract BoardElement Clone(bool newId = false);
+
+    public static Guid? AssignGroup(IReadOnlyCollection<BoardElement> elements)
+    {
+        if (elements.Count < 2) return null;
+        Guid gid = Guid.NewGuid();
+        foreach (var el in elements)
+            el.GroupId = gid;
+        return gid;
+    }
 }
 
 public sealed class ShapeElement : BoardElement
@@ -53,6 +63,7 @@ public sealed class ShapeElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         ShapeKind = ShapeKind,
         StrokeColorHex = StrokeColorHex,
         FillColorHex = FillColorHex,
@@ -89,6 +100,7 @@ public sealed class TextElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         Text = Text,
         FontFamily = FontFamily,
         FontSize = FontSize,
@@ -118,6 +130,7 @@ public sealed class MathElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         Latex = Latex,
         FontSize = FontSize,
         ColorHex = ColorHex
@@ -142,6 +155,7 @@ public sealed class ImageElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         SourcePath = SourcePath,
         Base64PngData = Base64PngData,
         SvgContent = SvgContent,
@@ -166,6 +180,7 @@ public sealed class PdfPageElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         SourcePdfPath = SourcePdfPath,
         PageNumber = PageNumber,
         CachedPagePngBase64 = CachedPagePngBase64
@@ -188,6 +203,7 @@ public sealed class VideoElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         SourcePath = SourcePath,
         Title = Title
     };
@@ -210,6 +226,7 @@ public sealed class MaskCurtainElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         CoverColorHex = CoverColorHex,
         Label = Label,
         IsRevealed = IsRevealed
@@ -256,6 +273,7 @@ public sealed class Solid3DElement : BoardElement
         ZIndex = ZIndex,
         RevealOrder = RevealOrder,
         IsLocked = IsLocked,
+        GroupId = GroupId,
         SolidKind = SolidKind,
         YawDegrees = YawDegrees,
         PitchDegrees = PitchDegrees,

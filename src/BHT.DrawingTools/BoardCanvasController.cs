@@ -311,7 +311,37 @@ public sealed class BoardCanvasController
     private void RenderOverlay(DrawingContext dc, InfiniteCanvasTransform transform)
     {
         if (_previewShape != null)
+        {
             ShapeRenderer.RenderShape(dc, _previewShape);
+            // Live angle & length / radius readout badge while drawing straight lines, arrows, or circles
+            string? badge = null;
+            Point anchor = new(_previewShape.Bounds.Right + 10 / transform.Zoom, _previewShape.Bounds.Y - 22 / transform.Zoom);
+            if (_previewShape.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow && _previewShape.ControlPoints.Count >= 2)
+            {
+                var p1 = _previewShape.ControlPoints[0];
+                var p2 = _previewShape.ControlPoints[1];
+                double dx = p2.X - p1.X, dy = -(p2.Y - p1.Y);
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                double deg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+                if (deg < 0) deg += 360;
+                badge = $"L = {len:0} px  |  ∠ = {deg:0}°";
+                anchor = new Point(p2.X + 12 / transform.Zoom, p2.Y - 24 / transform.Zoom);
+            }
+            else if (_previewShape.ShapeKind == ShapeKind.Circle)
+            {
+                badge = $"R = {_previewShape.Width * 0.5:0} px";
+            }
+            if (badge != null)
+            {
+                double fs = 12.5 / transform.Zoom;
+                var ft = new FormattedText(badge, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI"), fs, Brushes.White, 1.0);
+                var pad = 5.0 / transform.Zoom;
+                var rect = new Rect(anchor.X, anchor.Y, ft.Width + pad * 2, ft.Height + pad);
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(220, 15, 23, 42)), null, rect, 5 / transform.Zoom, 5 / transform.Zoom);
+                dc.DrawText(ft, new Point(anchor.X + pad, anchor.Y + pad * 0.5));
+            }
+        }
 
         if (!_marqueeRect.IsEmpty)
         {

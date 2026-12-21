@@ -57,7 +57,7 @@ public sealed class SelectionManager
 
             if (hit)
             {
-                SelectedElementIds.Add(el.Id);
+                SelectElementWithGroup(page, el);
                 return true;
             }
         }
@@ -68,7 +68,7 @@ public sealed class SelectionManager
             var s = page.Strokes[i];
             if (StrokeMath.DoesStrokeIntersectCircle(s, wx, wy, 10))
             {
-                SelectedStrokeIds.Add(s.Id);
+                SelectStrokeWithGroup(page, s);
                 return true;
             }
         }
@@ -76,19 +76,82 @@ public sealed class SelectionManager
         return false;
     }
 
+    private void SelectElementWithGroup(BoardPage page, BoardElement target)
+    {
+        SelectedElementIds.Add(target.Id);
+        if (target.GroupId is Guid gid)
+            ExpandGroup(page, gid);
+    }
+
+    private void SelectStrokeWithGroup(BoardPage page, StrokeData target)
+    {
+        SelectedStrokeIds.Add(target.Id);
+        if (target.GroupId is Guid gid)
+            ExpandGroup(page, gid);
+    }
+
+    private void ExpandGroup(BoardPage page, Guid groupId)
+    {
+        foreach (var el in page.Elements)
+            if (el.GroupId == groupId) SelectedElementIds.Add(el.Id);
+        foreach (var st in page.Strokes)
+            if (st.GroupId == groupId) SelectedStrokeIds.Add(st.Id);
+    }
+
+    public Guid? GroupSelected(BoardPage page)
+    {
+        int total = SelectedElementIds.Count + SelectedStrokeIds.Count;
+        if (total < 2) return null;
+        Guid gid = Guid.NewGuid();
+        foreach (var el in page.Elements)
+            if (SelectedElementIds.Contains(el.Id)) el.GroupId = gid;
+        foreach (var st in page.Strokes)
+            if (SelectedStrokeIds.Contains(st.Id)) st.GroupId = gid;
+        return gid;
+    }
+
+    public int UngroupSelected(BoardPage page)
+    {
+        int count = 0;
+        var gids = new HashSet<Guid>();
+        foreach (var el in page.Elements)
+            if (SelectedElementIds.Contains(el.Id) && el.GroupId is Guid g) gids.Add(g);
+        foreach (var st in page.Strokes)
+            if (SelectedStrokeIds.Contains(st.Id) && st.GroupId is Guid g) gids.Add(g);
+
+        foreach (var el in page.Elements)
+            if (el.GroupId is Guid g && gids.Contains(g)) { el.GroupId = null; count++; }
+        foreach (var st in page.Strokes)
+            if (st.GroupId is Guid g && gids.Contains(g)) { st.GroupId = null; count++; }
+        return count;
+    }
+
+    public bool HasGroupedSelection(BoardPage page) =>
+        page.Elements.Any(e => SelectedElementIds.Contains(e.Id) && e.GroupId != null) ||
+        page.Strokes.Any(s => SelectedStrokeIds.Contains(s.Id) && s.GroupId != null);
+
     public void SelectInRect(BoardPage page, WorldRect rect, bool additive = false)
     {
         if (!additive) Clear();
+        var touchedGroups = new HashSet<Guid>();
         foreach (var s in page.Strokes)
         {
             if (s.Bounds.Intersects(rect))
+            {
                 SelectedStrokeIds.Add(s.Id);
+                if (s.GroupId is Guid gid) touchedGroups.Add(gid);
+            }
         }
         foreach (var e in page.Elements)
         {
             if (e.Bounds.Intersects(rect))
+            {
                 SelectedElementIds.Add(e.Id);
+                if (e.GroupId is Guid gid) touchedGroups.Add(gid);
+            }
         }
+        foreach (var gid in touchedGroups)
+            ExpandGroup(page, gid);
     }
 
     public void TranslateSelection(BoardPage page, double dx, double dy)
