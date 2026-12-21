@@ -140,4 +140,81 @@ public class TabletCompanionTests
         Assert.Contains("USB Cực nhạy", html);
         server.Stop();
     }
+
+    [Fact]
+    public async Task TabletServer_BroadcastsBinaryMirrorFrameWithAckedIds_AndHandlesStrokeCancel()
+    {
+        using var server = new TabletCompanionServer();
+        var dummyJpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9 };
+        server.SnapshotProvider = () => new TabletSnapshotResult
+        {
+            JpegBytes = dummyJpeg,
+            WorldBounds = new WorldRect(10, 20, 1280, 720),
+            PageIndex = 1,
+            PageCount = 3
+        };
+        server.SyncInfoProvider = () => (1, 3, new WorldRect(10, 20, 1280, 720));
+
+        var canceledTcs = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.StrokeCanceled += id => canceledTcs.TrySetResult(id);
+
+        Guid ackedId = Guid.NewGuid();
+        server.RecordAckedStroke(ackedId);
+
+        server.Start(preferredPort: 0);
+        using var ws = new ClientWebSocket();
+        await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Port}/ws?pin={server.Pin}"), CancellationToken.None);
+
+        // Expect initial text sync frame followed by initial binary mirror frame
+        var buf = new byte[8192];
+        bool sawSync = false;
+        byte[]? binaryFrame = null;
+        for (int i = 0; i < 4 && (!sawSync || binaryFrame == null); i++)
+        {
+            var r = await ws.ReceiveAsync(buf, CancellationToken.None);
+            if (r.MessageType == WebSocketMessageType.Text)
+            {
+                string txt = Encoding.UTF8.GetString(buf, 0, r.Count);
+                if (txt.Contains("\"type\":\"sync\"")) sawSync = true;
+            }
+            else if (r.MessageType == WebSocketMessageType.Binary)
+            {
+                binaryFrame = buf[..r.Count];
+            }
+        }
+
+        Assert.True(sawSync);
+        Assert.NotNull(binaryFrame);
+        int headerLen = (binaryFrame![0] << 24) | (binaryFrame[1] << 16) | (binaryFrame[2] << 8) | binaryFrame[3];
+        string headerJson = Encoding.UTF8.GetString(binaryFrame, 4, headerLen);
+        Assert.Contains("\"type\":\"frame\"", headerJson);
+        Assert.Contains("\"pageIndex\":1", headerJson);
+        Assert.Contains("\"pageCount\":3", headerJson);
+        Assert.Contains(ackedId.ToString(), headerJson);
+        Assert.Equal(dummyJpeg, binaryFrame[(4 + headerLen)..]);
+
+        // Verify stroke_cancel round-trip (used when Auto palm rejection cancels a stray touch dot)
+        Guid strayId = Guid.NewGuid();
+        byte[] cancelMsg = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "stroke_cancel", id = strayId }));
+        await ws.SendAsync(cancelMsg, WebSocketMessageType.Text, true, CancellationToken.None);
+        var gotCancel = await canceledTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(strayId, gotCancel);
+
+        await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+        server.Stop();
+    }
+
+    [Fact]
+    public void TabletHtml_DefaultsToPalmRejection_AndSupportsLiveBinaryMirror()
+    {
+        string html = TabletCompanionHtml.BuildPageHtml("4321");
+        Assert.Contains("let palmMode = 'pen';", html);
+        Assert.Contains("🛡 Chỉ bút", html);
+        Assert.Contains("-webkit-touch-callout: none;", html);
+        Assert.Contains("gesturestart", html);
+        Assert.Contains("stroke_cancel", html);
+        Assert.Contains("ws.binaryType = 'arraybuffer';", html);
+        Assert.Contains("createImageBitmap", html);
+        Assert.Contains("PALM_GRACE_MS", html);
+    }
 }

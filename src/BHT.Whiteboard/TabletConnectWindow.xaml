@@ -107,7 +107,7 @@
 
                         <Border Background="#FFFFFBEB" BorderBrush="#FFFDE68A" BorderThickness="1" CornerRadius="14" Padding="12">
                             <TextBlock TextWrapping="Wrap" FontSize="11.3" Foreground="#FF78350F" LineHeight="17"
-                                       Text="💡 Mẹo: Nếu máy tính bảng không mở được trang qua Wi‑Fi, hãy cho phép BHTDigitalWhiteboard.exe qua Windows Firewall (mạng Private). Bấm 'Đồng bộ màn hình' bất cứ lúc nào để làm mới nội dung trên tablet."/>
+                                       Text="🛡 Đồng bộ &amp; Chống tì tay: Khi kết nối, máy tính bảng hiển thị trực tiếp y hệt màn hình máy tính (nền bảng, nét viết, hình học, đồ thị, PDF...). Mặc định bật chế độ '🛡 Chỉ bút' chống tì tay — bạn thoải mái đặt tay lên màn hình khi viết. Nếu Wi‑Fi bị chặn, hãy cho phép BHTDigitalWhiteboard.exe qua Windows Firewall (mạng Private)."/>
                         </Border>
                     </StackPanel>
                 </Grid>

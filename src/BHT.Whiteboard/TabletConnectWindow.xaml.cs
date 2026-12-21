@@ -322,8 +322,16 @@ public partial class TabletConnectWindow : Window
 
     private void BtnSyncNow_Click(object sender, RoutedEventArgs e)
     {
-        _server.BroadcastSync();
-        TxtCopyInfo.Text = "🔄 Đã gửi tín hiệu đồng bộ màn hình tới máy tính bảng.";
+        if (_server.SnapshotProvider != null)
+        {
+            var snap = _server.SnapshotProvider();
+            _server.BroadcastFrame(snap);
+        }
+        else
+        {
+            _server.BroadcastSync();
+        }
+        TxtCopyInfo.Text = "🔄 Đã gửi hình ảnh bảng trực tiếp tới máy tính bảng.";
     }
 
     private async void BtnToggleServer_Click(object sender, RoutedEventArgs e)

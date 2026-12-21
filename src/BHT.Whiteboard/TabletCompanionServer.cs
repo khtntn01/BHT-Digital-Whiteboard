@@ -49,6 +49,9 @@ public sealed class TabletCompanionServer : IDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private readonly ConcurrentDictionary<Guid, WsClient> _clients = new();
+    private readonly object _ackLock = new();
+    private readonly LinkedList<string> _ackedStrokeIds = new();
+    private const int MaxAckedIds = 48;
     private int _syncSeq;
 
     public bool IsRunning => _listener != null;
@@ -63,6 +66,7 @@ public sealed class TabletCompanionServer : IDisposable
     public event Action<TabletStrokeBeginArgs>? StrokeBegan;
     public event Action<TabletStrokePointsArgs>? StrokePointsAdded;
     public event Action<Guid>? StrokeEnded;
+    public event Action<Guid>? StrokeCanceled;
     public event Action<TabletEraseArgs>? EraseRequested;
     public event Action<string>? CommandRequested; // undo, redo, page_prev, page_next, page_add, request_sync
 
@@ -137,6 +141,58 @@ public sealed class TabletCompanionServer : IDisposable
         ClientCountChanged?.Invoke(0);
     }
 
+    public void RecordAckedStroke(Guid strokeId)
+    {
+        lock (_ackLock)
+        {
+            string s = strokeId.ToString();
+            _ackedStrokeIds.AddLast(s);
+            while (_ackedStrokeIds.Count > MaxAckedIds)
+                _ackedStrokeIds.RemoveFirst();
+        }
+    }
+
+    public List<string> GetAckedStrokeIdsSnapshot()
+    {
+        lock (_ackLock)
+            return _ackedStrokeIds.ToList();
+    }
+
+    public static byte[] BuildBinaryMirrorFrame(TabletSnapshotResult snap, int seq, IReadOnlyList<string>? ackedStrokeIds = null)
+    {
+        string headerJson = JsonSerializer.Serialize(new
+        {
+            type = "frame",
+            pageIndex = snap.PageIndex,
+            pageCount = snap.PageCount,
+            worldX = snap.WorldBounds.X,
+            worldY = snap.WorldBounds.Y,
+            worldW = Math.Max(1, snap.WorldBounds.Width),
+            worldH = Math.Max(1, snap.WorldBounds.Height),
+            seq,
+            acked = ackedStrokeIds ?? Array.Empty<string>()
+        });
+        byte[] headerBytes = Encoding.UTF8.GetBytes(headerJson);
+        int headerLen = headerBytes.Length;
+        byte[] frame = new byte[4 + headerLen + snap.JpegBytes.Length];
+        frame[0] = (byte)((headerLen >> 24) & 0xFF);
+        frame[1] = (byte)((headerLen >> 16) & 0xFF);
+        frame[2] = (byte)((headerLen >> 8) & 0xFF);
+        frame[3] = (byte)(headerLen & 0xFF);
+        Buffer.BlockCopy(headerBytes, 0, frame, 4, headerLen);
+        Buffer.BlockCopy(snap.JpegBytes, 0, frame, 4 + headerLen, snap.JpegBytes.Length);
+        return frame;
+    }
+
+    public void BroadcastFrame(TabletSnapshotResult snap, IReadOnlyList<string>? ackedStrokeIds = null)
+    {
+        if (!IsRunning || _clients.IsEmpty || snap.JpegBytes.Length == 0) return;
+        int seq = Interlocked.Increment(ref _syncSeq);
+        byte[] payload = BuildBinaryMirrorFrame(snap, seq, ackedStrokeIds ?? GetAckedStrokeIdsSnapshot());
+        foreach (var client in _clients.Values)
+            client.EnqueueLatestBinaryFrame(payload);
+    }
+
     public void BroadcastSync()
     {
         if (!IsRunning || _clients.IsEmpty || SyncInfoProvider == null) return;
@@ -151,7 +207,8 @@ public sealed class TabletCompanionServer : IDisposable
             worldY = bounds.Y,
             worldW = Math.Max(1, bounds.Width),
             worldH = Math.Max(1, bounds.Height),
-            seq
+            seq,
+            acked = GetAckedStrokeIdsSnapshot()
         });
 
         foreach (var client in _clients.Values)
@@ -210,6 +267,16 @@ public sealed class TabletCompanionServer : IDisposable
                 try
                 {
                     BroadcastSync();
+                    if (SnapshotProvider != null)
+                    {
+                        try
+                        {
+                            var initialSnap = SnapshotProvider();
+                            int seq = Interlocked.Increment(ref _syncSeq);
+                            wsClient.EnqueueLatestBinaryFrame(BuildBinaryMirrorFrame(initialSnap, seq, GetAckedStrokeIdsSnapshot()));
+                        }
+                        catch { }
+                    }
                     await RunWebSocketLoopAsync(wsClient, ct);
                 }
                 finally
@@ -384,6 +451,12 @@ public sealed class TabletCompanionServer : IDisposable
                         StrokeEnded?.Invoke(id);
                     break;
                 }
+                case "stroke_cancel":
+                {
+                    if (root.TryGetProperty("id", out var idEl) && Guid.TryParse(idEl.GetString(), out var id))
+                        StrokeCanceled?.Invoke(id);
+                    break;
+                }
                 case "erase_at":
                 {
                     double x = root.GetProperty("x").GetDouble();
@@ -503,6 +576,9 @@ public sealed class TabletCompanionServer : IDisposable
         public TcpClient Tcp { get; }
         public NetworkStream Stream { get; }
         private readonly SemaphoreSlim _writeLock = new(1, 1);
+        private byte[]? _pendingBinaryFrame;
+        private int _binaryPumpRunning;
+        private volatile bool _disposed;
 
         public WsClient(TcpClient tcp, NetworkStream stream)
         {
@@ -512,11 +588,43 @@ public sealed class TabletCompanionServer : IDisposable
 
         public Task SendTextAsync(string text) => SendFrameAsync(0x1, Encoding.UTF8.GetBytes(text));
 
+        public void EnqueueLatestBinaryFrame(byte[] payload)
+        {
+            if (_disposed) return;
+            Volatile.Write(ref _pendingBinaryFrame, payload);
+            PumpBinaryLoop();
+        }
+
+        private void PumpBinaryLoop()
+        {
+            if (_disposed || Interlocked.CompareExchange(ref _binaryPumpRunning, 1, 0) != 0) return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!_disposed)
+                    {
+                        var next = Interlocked.Exchange(ref _pendingBinaryFrame, null);
+                        if (next == null) break;
+                        await SendFrameAsync(0x2, next);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _binaryPumpRunning, 0);
+                    if (!_disposed && Volatile.Read(ref _pendingBinaryFrame) != null)
+                        PumpBinaryLoop();
+                }
+            });
+        }
+
         public async Task SendFrameAsync(byte opcode, byte[] payload)
         {
+            if (_disposed) return;
             await _writeLock.WaitAsync();
             try
             {
+                if (_disposed) return;
                 using var ms = new MemoryStream(payload.Length + 10);
                 ms.WriteByte((byte)(0x80 | opcode));
                 if (payload.Length <= 125)
@@ -546,8 +654,10 @@ public sealed class TabletCompanionServer : IDisposable
 
         public void Dispose()
         {
+            _disposed = true;
+            Volatile.Write(ref _pendingBinaryFrame, null);
             try { Tcp.Close(); } catch { }
-            _writeLock.Dispose();
+            try { _writeLock.Dispose(); } catch { }
         }
     }
 }

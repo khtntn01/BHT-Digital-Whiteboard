@@ -78,6 +78,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     public event EventHandler<StrokeData>? StrokeCommitted;
     public event EventHandler<IReadOnlyList<InkPoint>>? LassoCompleted;
     public event EventHandler? BoardContentModified;
+    public event EventHandler? SurfaceVisualUpdated;
 
     public WhiteboardInkSurface()
     {
@@ -108,7 +109,11 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             bool keepAlive = _laserManager.PruneExpired();
             RenderOverlay();
-            if (!keepAlive) _laserTimer.Stop();
+            if (!keepAlive)
+            {
+                _laserTimer.Stop();
+                SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
+            }
         };
 
         SizeChanged += (_, _) => RedrawAll();
@@ -139,21 +144,28 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         RenderBakedStrokes();
         RenderLiveStroke();
         RenderOverlay();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshElements()
     {
         RenderUnderlayElements();
         RenderOverlay();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshBakedStrokes()
     {
         RenderBakedStrokes();
         RenderOverlay();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
-    public void RefreshOverlay() => RenderOverlay();
+    public void RefreshOverlay()
+    {
+        RenderOverlay();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
+    }
 
     public void ZoomBy(double factor, Point? screenAnchor = null)
     {
@@ -530,6 +542,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
             _laserManager.BeginTrail(pt, CurrentColorHex, CurrentThickness);
             if (!_laserTimer.IsEnabled) _laserTimer.Start();
             RenderOverlay();
+            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -544,6 +557,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         };
         _activeStroke.Points.Add(pt);
         RenderLiveStroke();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     private void ContinueInkStroke(Point screenPt, float pressure, float tiltX, float tiltY, double ts)
@@ -561,6 +575,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             _laserManager.AddPoint(pt);
             RenderOverlay();
+            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -570,6 +585,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         {
             _activeStroke.Points.Add(pt);
             RenderLiveStroke();
+            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -813,6 +829,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     {
         _remoteLiveStrokes[stroke.Id] = stroke;
         RenderLiveStroke();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public void AppendRemoteStrokePoints(Guid strokeId, IReadOnlyList<InkPoint> points)
@@ -821,6 +838,16 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         foreach (var pt in points)
             stroke.Points.Add(pt);
         RenderLiveStroke();
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void CancelRemoteStroke(Guid strokeId)
+    {
+        if (_remoteLiveStrokes.Remove(strokeId))
+        {
+            RenderLiveStroke();
+            SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void CommitRemoteStroke(Guid strokeId)
@@ -836,6 +863,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         RenderLiveStroke();
         StrokeCommitted?.Invoke(this, stroke);
         BoardContentModified?.Invoke(this, EventArgs.Empty);
+        SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     public bool EraseAtWorldPoint(double wx, double wy, double worldRadius, bool wholeStroke = false)
@@ -863,10 +891,20 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         int th = Math.Max(64, (int)Math.Round(ah * scale));
 
         var dv = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
         using (var dc = dv.RenderOpen())
         {
             dc.PushTransform(new ScaleTransform(scale, scale));
-            dc.DrawRectangle(new VisualBrush(this), null, new Rect(0, 0, aw, ah));
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, aw, ah));
+            var vb = new VisualBrush(this)
+            {
+                Stretch = Stretch.None,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top,
+                Viewbox = new Rect(0, 0, aw, ah),
+                ViewboxUnits = BrushMappingMode.Absolute
+            };
+            dc.DrawRectangle(vb, null, new Rect(0, 0, aw, ah));
             dc.Pop();
         }
 
