@@ -217,4 +217,22 @@ public class TabletCompanionTests
         Assert.Contains("createImageBitmap", html);
         Assert.Contains("PALM_GRACE_MS", html);
     }
+
+    [Fact]
+    public void GitHubUpdateService_ParsesWebRedirectAndExpandedAssets_WhenApiRateLimited()
+    {
+        string? tag = GitHubUpdateService.ExtractTagFromReleaseLocation(
+            "https://github.com/khtntn01/BHT-Digital-Whiteboard/releases/tag/v1.7.2?ref=latest");
+        Assert.Equal("v1.7.2", tag);
+        Assert.True(GitHubUpdateService.IsRemoteNewer("1.7.0", tag!));
+        Assert.False(GitHubUpdateService.IsRemoteNewer("1.7.2", tag!));
+
+        string sampleHtml = """
+            <a href="/khtntn01/BHT-Digital-Whiteboard/releases/download/v1.7.2/BHT_Digital_Whiteboard_Portable.zip">zip</a>
+            <a href="/khtntn01/BHT-Digital-Whiteboard/releases/download/v1.7.2/BHT_Digital_Whiteboard_Setup.exe">exe</a>
+            """;
+        var (setupUrl, zipUrl) = GitHubUpdateService.ParseAssetsFromExpandedHtml(sampleHtml, "v1.7.2");
+        Assert.Equal("https://github.com/khtntn01/BHT-Digital-Whiteboard/releases/download/v1.7.2/BHT_Digital_Whiteboard_Setup.exe", setupUrl);
+        Assert.Equal("https://github.com/khtntn01/BHT-Digital-Whiteboard/releases/download/v1.7.2/BHT_Digital_Whiteboard_Portable.zip", zipUrl);
+    }
 }
