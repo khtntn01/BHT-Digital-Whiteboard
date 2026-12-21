@@ -203,14 +203,14 @@ public partial class MainWindow : Window
         {
             if (count > 0)
             {
-                BtnTabletConnect.Content = $"📱 Bảng phụ ({count})";
+                BtnTabletConnect.Content = $"🖊 Bảng vẽ ({count})";
                 BtnTabletConnect.Background = new SolidColorBrush(Color.FromRgb(220, 252, 231));
                 BtnTabletConnect.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
                 TxtSaveStatus.Text = $"● Đã kết nối {count} máy tính bảng viết không dây";
             }
             else
             {
-                BtnTabletConnect.Content = "📱 Máy tính bảng";
+                BtnTabletConnect.Content = "🖊 Kết nối bảng vẽ";
                 BtnTabletConnect.ClearValue(Button.BackgroundProperty);
                 BtnTabletConnect.ClearValue(Button.ForegroundProperty);
             }
@@ -264,7 +264,7 @@ public partial class MainWindow : Window
     private void BtnTabletConnect_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopups();
-        var win = new TabletConnectWindow(_tabletServer) { Owner = this };
+        var win = new TabletConnectWindow(_tabletServer, InkSurface, _settingsService) { Owner = this };
         win.ShowDialog();
     }
 

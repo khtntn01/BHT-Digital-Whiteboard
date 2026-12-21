@@ -10,20 +10,36 @@ namespace BHT.AI.Recognition;
 /// </summary>
 public static class CasioMathEvaluator
 {
-    public static double Evaluate(string expression, bool isDegreeMode, double ansValue)
+    public static double Evaluate(string expression, bool isDegreeMode, double ansValue, IReadOnlyDictionary<string, double>? variables = null)
     {
         if (string.IsNullOrWhiteSpace(expression))
             throw new FormatException("Biểu thức trống.");
 
-        string normalized = expression
+        string pre = expression
             .Replace("×", "*")
             .Replace("÷", "/")
             .Replace("−", "-")
             .Replace("√", "sqrt")
             .Replace("π", "pi")
-            .Replace("Ans", ansValue.ToString("R", CultureInfo.InvariantCulture))
-            .Replace("ans", ansValue.ToString("R", CultureInfo.InvariantCulture))
-            .Replace(",", ".");
+            .Replace("Ran#", Random.Shared.NextDouble().ToString("0.###", CultureInfo.InvariantCulture))
+            .Replace("Ans", $"({ansValue.ToString("R", CultureInfo.InvariantCulture)})")
+            .Replace("ans", $"({ansValue.ToString("R", CultureInfo.InvariantCulture)})");
+
+        // Evaluate 2-arg Casio ClassWiz helpers like GCD(12,18), LCM(4,6), nPr(5,2), nCr(5,2), logb(2,8)
+        pre = PreprocessTwoArgHelpers(pre, isDegreeMode, ansValue, variables);
+
+        if (variables != null && variables.Count > 0)
+        {
+            pre = System.Text.RegularExpressions.Regex.Replace(pre, @"\b([A-FMXYa-fmxy])\b", m =>
+            {
+                string key = m.Groups[1].Value.ToUpperInvariant();
+                if (variables.TryGetValue(key, out double val))
+                    return $"({val.ToString("R", CultureInfo.InvariantCulture)})";
+                return m.Value;
+            });
+        }
+
+        string normalized = pre.Replace(",", ".");
 
         var tokens = Tokenize(normalized);
         if (tokens.Count == 0)
@@ -41,6 +57,36 @@ public static class CasioMathEvaluator
         if (Math.Abs(result) < 1e-12)
             result = 0.0;
         return result;
+    }
+
+    private static string PreprocessTwoArgHelpers(string s, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    {
+        var rx = new System.Text.RegularExpressions.Regex(@"\b(gcd|lcm|npr|ncr|logb|root)\s*\(([^,()]+),\s*([^()]+)\)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        for (int pass = 0; pass < 8; pass++)
+        {
+            bool changed = false;
+            s = rx.Replace(s, m =>
+            {
+                changed = true;
+                string fn = m.Groups[1].Value.ToLowerInvariant();
+                double a = Evaluate(m.Groups[2].Value, isDegree, ans, vars);
+                double b = Evaluate(m.Groups[3].Value, isDegree, ans, vars);
+                double r = fn switch
+                {
+                    "gcd" => CasioClassWizEngine.Gcd((long)Math.Round(a), (long)Math.Round(b)),
+                    "lcm" => CasioClassWizEngine.Lcm((long)Math.Round(a), (long)Math.Round(b)),
+                    "npr" => CasioClassWizEngine.NPr((int)Math.Round(a), (int)Math.Round(b)),
+                    "ncr" => CasioClassWizEngine.NCr((int)Math.Round(a), (int)Math.Round(b)),
+                    "logb" => Math.Log(b) / Math.Log(a),
+                    "root" => Math.Pow(b, 1.0 / a),
+                    _ => double.NaN
+                };
+                return $"({r.ToString("R", CultureInfo.InvariantCulture)})";
+            });
+            if (!changed) break;
+        }
+        return s;
     }
 
     public static string FormatResult(double value)

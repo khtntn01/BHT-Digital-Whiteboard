@@ -2,24 +2,182 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using BHT.InkEngine;
+using BHT.Settings;
 
 namespace BHT.Whiteboard;
 
 public partial class TabletConnectWindow : Window
 {
     private readonly TabletCompanionServer _server;
+    private readonly WhiteboardInkSurface? _inkSurface;
+    private readonly SettingsService? _settingsService;
+    private bool _loadingSettings;
+    private bool _isTestDrawing;
+    private Point _lastTestPoint;
 
-    public TabletConnectWindow(TabletCompanionServer server)
+    public TabletConnectWindow(
+        TabletCompanionServer server,
+        WhiteboardInkSurface? inkSurface = null,
+        SettingsService? settingsService = null)
     {
         InitializeComponent();
         _server = server;
+        _inkSurface = inkSurface;
+        _settingsService = settingsService;
 
         _server.ClientCountChanged += OnClientCountChanged;
         Closed += (_, _) => _server.ClientCountChanged -= OnClientCountChanged;
 
+        LoadStylusSettings();
         EnsureStartedAndPopulate();
     }
+
+    private void LoadStylusSettings()
+    {
+        _loadingSettings = true;
+        try
+        {
+            ChkUsePressure.IsChecked = _inkSurface?.UsePressure ?? _settingsService?.Current.UsePressure ?? true;
+            ChkUseTilt.IsChecked = _inkSurface?.UseTilt ?? _settingsService?.Current.UseTilt ?? true;
+            ChkPalmRejection.IsChecked = _inkSurface?.PalmRejectionEnabled ?? _settingsService?.Current.PalmRejectionEnabled ?? true;
+            ChkTouchDrawing.IsChecked = _inkSurface?.TouchDrawingEnabled ?? _settingsService?.Current.TouchDrawingEnabled ?? true;
+        }
+        finally
+        {
+            _loadingSettings = false;
+        }
+    }
+
+    private void StylusSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        bool p = ChkUsePressure.IsChecked == true;
+        bool t = ChkUseTilt.IsChecked == true;
+        bool palm = ChkPalmRejection.IsChecked == true;
+        bool touch = ChkTouchDrawing.IsChecked == true;
+
+        if (_inkSurface != null)
+        {
+            _inkSurface.UsePressure = p;
+            _inkSurface.UseTilt = t;
+            _inkSurface.PalmRejectionEnabled = palm;
+            _inkSurface.TouchDrawingEnabled = touch;
+        }
+        if (_settingsService != null)
+        {
+            _settingsService.Current.UsePressure = p;
+            _settingsService.Current.UseTilt = t;
+            _settingsService.Current.PalmRejectionEnabled = palm;
+            _settingsService.Current.TouchDrawingEnabled = touch;
+            _settingsService.Save();
+        }
+    }
+
+    #region Live Stylus Test Canvas (Screenless Pen Tablets: Wacom / XP-Pen / Huion)
+
+    private void BtnClearTestPad_Click(object sender, RoutedEventArgs e)
+    {
+        StylusTestCanvas.Children.Clear();
+        BarPressure.Value = 0;
+        TxtStylusTelemetry.Text = "0% | Nghiêng: 0°, 0°";
+    }
+
+    private void TestCanvas_StylusDown(object sender, StylusDownEventArgs e)
+    {
+        _isTestDrawing = true;
+        StylusTestCanvas.CaptureStylus();
+        var pts = e.GetStylusPoints(StylusTestCanvas);
+        if (pts.Count == 0) return;
+        _lastTestPoint = pts[0].ToPoint();
+        UpdateStylusReadout(pts[0], e.Inverted);
+        e.Handled = true;
+    }
+
+    private void TestCanvas_StylusMove(object sender, StylusEventArgs e)
+    {
+        if (!_isTestDrawing) return;
+        var pts = e.GetStylusPoints(StylusTestCanvas);
+        if (pts.Count == 0) return;
+        foreach (var sp in pts)
+        {
+            var cur = sp.ToPoint();
+            double thick = ChkUsePressure.IsChecked == true ? Math.Max(1.2, sp.PressureFactor * 8.5) : 3.2;
+            AddTestSegment(_lastTestPoint, cur, thick, e.Inverted ? Brushes.Crimson : Brushes.RoyalBlue);
+            _lastTestPoint = cur;
+            UpdateStylusReadout(sp, e.Inverted);
+        }
+        e.Handled = true;
+    }
+
+    private void TestCanvas_StylusUp(object sender, StylusEventArgs e)
+    {
+        _isTestDrawing = false;
+        StylusTestCanvas.ReleaseStylusCapture();
+        e.Handled = true;
+    }
+
+    private void UpdateStylusReadout(StylusPoint sp, bool inverted)
+    {
+        double pct = Math.Clamp(sp.PressureFactor * 100.0, 0, 100);
+        int tx = sp.HasProperty(StylusPointProperties.XTiltOrientation) ? sp.GetPropertyValue(StylusPointProperties.XTiltOrientation) : 0;
+        int ty = sp.HasProperty(StylusPointProperties.YTiltOrientation) ? sp.GetPropertyValue(StylusPointProperties.YTiltOrientation) : 0;
+
+        BarPressure.Value = pct;
+        TxtStylusTelemetry.Text = $"{pct:0}% | Nghiêng: {tx}°, {ty}°";
+        TxtStylusStatus.Text = inverted
+            ? "🟢 Đã nhận ĐẦU TẨY NGƯỢC của bút bảng vẽ!"
+            : "🟢 Đã nhận bút cảm ứng bảng vẽ (Windows Ink hoạt động tốt)!";
+        TxtStylusStatus.Foreground = new SolidColorBrush(Color.FromRgb(21, 128, 61));
+    }
+
+    private void TestCanvas_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.StylusDevice != null) return;
+        _isTestDrawing = true;
+        _lastTestPoint = e.GetPosition(StylusTestCanvas);
+        StylusTestCanvas.CaptureMouse();
+        TxtStylusStatus.Text = "ℹ Đang vẽ bằng Chuột (chưa phát hiện tín hiệu Stylus/bảng vẽ).";
+        TxtStylusStatus.Foreground = new SolidColorBrush(Color.FromRgb(71, 85, 105));
+    }
+
+    private void TestCanvas_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isTestDrawing || e.StylusDevice != null) return;
+        var cur = e.GetPosition(StylusTestCanvas);
+        AddTestSegment(_lastTestPoint, cur, 2.8, Brushes.SlateGray);
+        _lastTestPoint = cur;
+    }
+
+    private void TestCanvas_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.StylusDevice != null) return;
+        _isTestDrawing = false;
+        StylusTestCanvas.ReleaseMouseCapture();
+    }
+
+    private void AddTestSegment(Point a, Point b, double thickness, Brush brush)
+    {
+        StylusTestCanvas.Children.Add(new Line
+        {
+            X1 = a.X,
+            Y1 = a.Y,
+            X2 = b.X,
+            Y2 = b.Y,
+            Stroke = brush,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        });
+    }
+
+    #endregion
+
+    #region Wireless / USB Tablet Companion Controls
 
     private void EnsureStartedAndPopulate()
     {
@@ -32,7 +190,7 @@ public partial class TabletConnectWindow : Window
             catch (Exception ex)
             {
                 MessageBox.Show($"Không thể bật máy chủ kết nối máy tính bảng:\n{ex.Message}",
-                    "Kết nối Máy tính bảng", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Kết nối Bảng vẽ", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -184,4 +342,6 @@ public partial class TabletConnectWindow : Window
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+
+    #endregion
 }

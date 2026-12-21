@@ -20,6 +20,8 @@ public sealed class AppSettings
     public int AutoSaveIntervalSeconds { get; set; } = 20;
     public bool PalmRejectionEnabled { get; set; } = true;
     public bool TouchDrawingEnabled { get; set; } = true;
+    public bool UsePressure { get; set; } = true;
+    public bool UseTilt { get; set; } = true;
     public double EraserRadius { get; set; } = 16.0;
 
     // AI Handwriting Beautifier defaults
