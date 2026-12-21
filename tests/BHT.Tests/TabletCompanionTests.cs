@@ -216,6 +216,9 @@ public class TabletCompanionTests
         Assert.Contains("ws.binaryType = 'arraybuffer';", html);
         Assert.Contains("createImageBitmap", html);
         Assert.Contains("PALM_GRACE_MS", html);
+        Assert.Contains("MAX_JUMP_ABS_PX", html);
+        Assert.Contains("lostpointercapture", html);
+        Assert.Contains("lockedWorld", html);
     }
 
     [Fact]

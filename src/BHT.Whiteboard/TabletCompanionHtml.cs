@@ -21,7 +21,7 @@ public static class TabletCompanionHtml
   }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
-    background: #0f172a;
+    background: #e2e8f0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     touch-action: none;
     overscroll-behavior: none;
@@ -29,7 +29,7 @@ public static class TabletCompanionHtml
   }
   #stage {
     position: fixed; inset: 0; top: 56px; bottom: 0;
-    background: #0f172a; overflow: hidden;
+    background: #e2e8f0; overflow: hidden;
     touch-action: none;
     -webkit-touch-callout: none;
   }
@@ -42,18 +42,18 @@ public static class TabletCompanionHtml
   }
   #topbar {
     position: fixed; top: 0; left: 0; right: 0; height: 56px;
-    background: rgba(255,255,255,0.97); border-bottom: 1px solid #cbd5e1;
+    background: rgba(255,255,255,0.98); border-bottom: 1px solid #cbd5e1;
     display: flex; align-items: center; gap: 6px; padding: 0 10px;
     overflow-x: auto; white-space: nowrap; z-index: 20;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
     transition: transform 0.18s ease;
     touch-action: pan-x;
   }
   #fabShowBar {
     display: none;
     position: fixed; top: 10px; right: 10px; z-index: 30;
-    border: 1px solid rgba(255,255,255,0.35);
-    background: rgba(15,23,42,0.78); color: #f8fafc;
+    border: 1px solid rgba(15,23,42,0.25);
+    background: rgba(255,255,255,0.9); color: #0f172a;
     border-radius: 999px; padding: 7px 12px; font-size: 13px; font-weight: 700;
     backdrop-filter: blur(6px);
   }
@@ -81,7 +81,7 @@ public static class TabletCompanionHtml
   input[type=range] { width: 68px; accent-color: #1d4ed8; flex-shrink: 0; }
   #hint {
     position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 15;
-    background: rgba(15,23,42,0.78); color: #f8fafc; font-size: 12px; font-weight: 600;
+    background: rgba(15,23,42,0.82); color: #f8fafc; font-size: 12px; font-weight: 600;
     padding: 6px 12px; border-radius: 999px; pointer-events: none;
     transition: opacity 0.25s ease;
     white-space: nowrap; max-width: 94vw; overflow: hidden; text-overflow: ellipsis;
@@ -122,7 +122,7 @@ public static class TabletCompanionHtml
   <canvas id="bgCanvas"></canvas>
   <canvas id="inkCanvas"></canvas>
 </div>
-<div id="hint">🛡 Đang bật Chống tì tay (Chỉ bút) — Tì tay thoải mái, chỉ ngòi bút mới vẽ</div>
+<div id="hint">🛡 Chống tì tay (Chỉ bút) đang bật • Khung hình đồng bộ trực tiếp với máy tính</div>
 
 <script>
 (() => {
@@ -133,11 +133,12 @@ public static class TabletCompanionHtml
   const bgCanvas = document.getElementById('bgCanvas');
   const inkCanvas = document.getElementById('inkCanvas');
   const bgCtx = bgCanvas.getContext('2d');
-  const inkCtx = inkCanvas.getContext('2d', { desynchronized: true }) || inkCanvas.getContext('2d');
+  const IS_WIRED = new URLSearchParams(location.search).get('wired') === '1' || location.hostname === '127.0.0.1';
+  // Keep desynchronized low-latency path on wired USB; use standard synced context on Wi-Fi/mobile to avoid dual-canvas tearing
+  const inkCtx = (IS_WIRED ? inkCanvas.getContext('2d', { desynchronized: true }) : null) || inkCanvas.getContext('2d');
   const thickSlider = document.getElementById('thickSlider');
   const btnPalm = document.getElementById('btnPalm');
   const hintEl = document.getElementById('hint');
-  const IS_WIRED = new URLSearchParams(location.search).get('wired') === '1' || location.hostname === '127.0.0.1';
 
   let ws = null;
   let penType = 'Regular';
@@ -154,15 +155,25 @@ public static class TabletCompanionHtml
   let lastPenTime = 0;
   let lastTouchTime = 0;
   let isPenDown = false;
-  const PALM_GRACE_MS = 850;
-  const PALM_SIZE_PX = 24;
-  const RETRO_CANCEL_MS = 180;
+  let blockedTouchCount = 0;
+  let filteredSpikeCount = 0;
+  const PALM_GRACE_MS = 900;
+  const PALM_SIZE_PX = 22;
+  const PEN_MAX_PALM_PX = 34;
+  const RETRO_CANCEL_MS = 200;
+
+  // Anti-spike digitizer jump protection (stops spiderweb/straight-line glitches across board!)
+  const MAX_JUMP_FAST_PX = 85;
+  const MAX_JUMP_ABS_PX = 165;
+  const MAX_JUMP_FAST_MS = 55;
+  const SPIKE_REANCHOR_COUNT = 3;
 
   let world = { x: 0, y: 0, w: 1280, h: 720 };
   let view = { ox: 0, oy: 0, scale: 1 };
   let snapshotDrawable = null;
   let snapshotObjectUrl = null;
   let hasSnapshot = false;
+  let pendingMirrorFrame = null; // deferred while actively drawing a stroke so world/view never jump mid-stroke
   let lastBinaryFrameAt = 0;
   let fallbackSnapTimer = null;
   let decodeChain = Promise.resolve();
@@ -173,12 +184,17 @@ public static class TabletCompanionHtml
   let activePointerId = null;
   let activePointerType = null;
   let activeStrokeStartAt = 0;
+  let lockedWorld = null;
+  let lockedView = null;
+  let lastAcceptedScreen = null; // { x, y, t }
+  let consecutiveSpikes = 0;
   let pendingPts = [];
   let flushTimer = null;
   let lastEraseSend = 0;
   let hintTimer = null;
+  let reportedPointerTypes = new Set();
 
-  function showHint(text, autoFadeMs = 3600) {
+  function showHint(text, autoFadeMs = 3400) {
     hintEl.textContent = text;
     hintEl.classList.remove('fade');
     if (hintTimer) clearTimeout(hintTimer);
@@ -241,30 +257,34 @@ public static class TabletCompanionHtml
   function drawBg() {
     const cw = stage.clientWidth;
     const ch = stage.clientHeight;
-    bgCtx.fillStyle = '#0f172a';
+    bgCtx.fillStyle = '#e2e8f0';
     bgCtx.fillRect(0, 0, cw, ch);
+    const pw = world.w * view.scale;
+    const ph = world.h * view.scale;
     if (hasSnapshot && snapshotDrawable) {
-      bgCtx.drawImage(snapshotDrawable, view.ox, view.oy, world.w * view.scale, world.h * view.scale);
-      bgCtx.strokeStyle = 'rgba(148,163,184,0.35)';
-      bgCtx.lineWidth = 1;
-      bgCtx.strokeRect(view.ox, view.oy, world.w * view.scale, world.h * view.scale);
+      bgCtx.drawImage(snapshotDrawable, view.ox, view.oy, pw, ph);
     } else {
       bgCtx.fillStyle = '#ffffff';
-      bgCtx.fillRect(view.ox, view.oy, world.w * view.scale, world.h * view.scale);
+      bgCtx.fillRect(view.ox, view.oy, pw, ph);
     }
+    bgCtx.strokeStyle = '#94a3b8';
+    bgCtx.lineWidth = 1;
+    bgCtx.strokeRect(view.ox + 0.5, view.oy + 0.5, Math.max(0, pw - 1), Math.max(0, ph - 1));
   }
 
-  function drawStrokePath(ctx, st) {
+  function drawStrokePath(ctx, st, refWorld, refView) {
     const pts = st.pts;
     if (!pts || pts.length === 0) return;
+    const w = refWorld || world;
+    const v = refView || view;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = cssColor(st.color, st.opacity);
     if (pts.length === 1) {
-      const px = view.ox + (pts[0][0] - world.x) * view.scale;
-      const py = view.oy + (pts[0][1] - world.y) * view.scale;
-      const rad = Math.max(0.8, st.thickness * view.scale * 0.5 * (st.penType === 'Fountain' ? (0.65 + pts[0][2] * 0.9) : 1));
+      const px = v.ox + (pts[0][0] - w.x) * v.scale;
+      const py = v.oy + (pts[0][1] - w.y) * v.scale;
+      const rad = Math.max(0.8, st.thickness * v.scale * 0.5 * (st.penType === 'Fountain' ? (0.65 + pts[0][2] * 0.9) : 1));
       ctx.fillStyle = cssColor(st.color, st.opacity);
       ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
@@ -272,12 +292,12 @@ public static class TabletCompanionHtml
     }
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
-      const ax = view.ox + (a[0] - world.x) * view.scale;
-      const ay = view.oy + (a[1] - world.y) * view.scale;
-      const bx = view.ox + (b[0] - world.x) * view.scale;
-      const by = view.oy + (b[1] - world.y) * view.scale;
+      const ax = v.ox + (a[0] - w.x) * v.scale;
+      const ay = v.oy + (a[1] - w.y) * v.scale;
+      const bx = v.ox + (b[0] - w.x) * v.scale;
+      const by = v.oy + (b[1] - w.y) * v.scale;
       const pFactor = st.penType === 'Fountain' ? (0.45 + ((a[2] + b[2]) * 0.5) * 1.15) : 1.0;
-      ctx.lineWidth = Math.max(0.9, st.thickness * view.scale * pFactor);
+      ctx.lineWidth = Math.max(0.9, st.thickness * v.scale * pFactor);
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
@@ -288,17 +308,29 @@ public static class TabletCompanionHtml
 
   function drawLocalInk() {
     inkCtx.clearRect(0, 0, stage.clientWidth, stage.clientHeight);
-    for (const st of localStrokes) drawStrokePath(inkCtx, st);
-    if (activeStroke) drawStrokePath(inkCtx, activeStroke);
+    for (const st of localStrokes) drawStrokePath(inkCtx, st, world, view);
+    if (activeStroke) drawStrokePath(inkCtx, activeStroke, lockedWorld || world, lockedView || view);
   }
 
-  function clientToWorld(ev) {
+  function getStagePoint(ev) {
     const rect = stage.getBoundingClientRect();
-    const cx = ev.clientX - rect.left;
-    const cy = ev.clientY - rect.top;
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+
+  function isInsidePaper(sx, sy, refWorld, refView) {
+    const w = refWorld || world;
+    const v = refView || view;
+    const pw = w.w * v.scale;
+    const ph = w.h * v.scale;
+    return sx >= v.ox - 2 && sx <= v.ox + pw + 2 && sy >= v.oy - 2 && sy <= v.oy + ph + 2;
+  }
+
+  function screenToWorld(sx, sy, refWorld, refView) {
+    const w = refWorld || world;
+    const v = refView || view;
     return [
-      world.x + (cx - view.ox) / Math.max(0.01, view.scale),
-      world.y + (cy - view.oy) / Math.max(0.01, view.scale)
+      w.x + (sx - v.ox) / Math.max(0.01, v.scale),
+      w.y + (sy - v.oy) / Math.max(0.01, v.scale)
     ];
   }
 
@@ -325,10 +357,14 @@ public static class TabletCompanionHtml
     localStrokes = localStrokes.filter(s => !ackSet.has(s.id));
   }
 
-  function applyMirrorFrame(drawable, meta, oldUrlToRevoke) {
+  function disposeDrawable(drawable, url) {
+    if (drawable && typeof drawable.close === 'function') { try { drawable.close(); } catch {} }
+    if (url) URL.revokeObjectURL(url);
+  }
+
+  function applyMirrorFrameNow(drawable, meta, oldUrlToRevoke) {
     if (typeof meta.seq === 'number' && meta.seq < latestFrameSeq) {
-      if (drawable && typeof drawable.close === 'function') { try { drawable.close(); } catch {} }
-      if (oldUrlToRevoke) URL.revokeObjectURL(oldUrlToRevoke);
+      disposeDrawable(drawable, oldUrlToRevoke);
       return;
     }
     if (typeof meta.seq === 'number') latestFrameSeq = meta.seq;
@@ -354,8 +390,24 @@ public static class TabletCompanionHtml
     drawBg();
     drawLocalInk();
 
-    if (prev && typeof prev.close === 'function') { try { prev.close(); } catch {} }
-    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    disposeDrawable(prev, prevUrl);
+  }
+
+  function applyMirrorFrame(drawable, meta, oldUrlToRevoke) {
+    // NEVER mutate world/view coordinate mapping while a stroke is actively being drawn!
+    if (activeStroke !== null) {
+      if (pendingMirrorFrame) disposeDrawable(pendingMirrorFrame.drawable, pendingMirrorFrame.url);
+      pendingMirrorFrame = { drawable, meta, url: oldUrlToRevoke };
+      return;
+    }
+    applyMirrorFrameNow(drawable, meta, oldUrlToRevoke);
+  }
+
+  function flushPendingMirrorFrame() {
+    if (!pendingMirrorFrame || activeStroke !== null) return;
+    const f = pendingMirrorFrame;
+    pendingMirrorFrame = null;
+    applyMirrorFrameNow(f.drawable, f.meta, f.url);
   }
 
   function handleBinaryFrame(arrayBuffer) {
@@ -420,11 +472,13 @@ public static class TabletCompanionHtml
         }
         const msg = JSON.parse(ev.data);
         if (msg.type === 'sync') {
-          world = { x: msg.worldX, y: msg.worldY, w: Math.max(1, msg.worldW), h: Math.max(1, msg.worldH) };
-          pageLabel.textContent = `${msg.pageIndex + 1}/${msg.pageCount}`;
-          if (msg.acked) pruneAckedStrokes(msg.acked);
-          computeFit();
-          drawBg();
+          if (activeStroke === null) {
+            world = { x: msg.worldX, y: msg.worldY, w: Math.max(1, msg.worldW), h: Math.max(1, msg.worldH) };
+            pageLabel.textContent = `${msg.pageIndex + 1}/${msg.pageCount}`;
+            if (msg.acked) pruneAckedStrokes(msg.acked);
+            computeFit();
+            drawBg();
+          }
           if (fallbackSnapTimer) clearTimeout(fallbackSnapTimer);
           const syncAt = Date.now();
           fallbackSnapTimer = setTimeout(() => {
@@ -445,9 +499,14 @@ public static class TabletCompanionHtml
 
   function isPalmTouch(ev) {
     const now = Date.now();
-    if (ev.pointerType === 'pen') return false;
+    if (ev.pointerType === 'pen') {
+      // Extra guard: some Android tablets tag a flat palm/knuckle as a wide 'pen' contact
+      if ((ev.width || 0) > PEN_MAX_PALM_PX || (ev.height || 0) > PEN_MAX_PALM_PX) {
+        return true;
+      }
+      return false;
+    }
     if (ev.pointerType === 'mouse') {
-      // Suppress synthetic mouse events synthesized by mobile browsers after a touch
       return (now - lastTouchTime) < 600;
     }
     if (ev.pointerType === 'touch') {
@@ -455,9 +514,7 @@ public static class TabletCompanionHtml
       if (palmMode === 'pen') return true;
       if (palmMode === 'auto') {
         if (isPenDown || (now - lastPenTime) < PALM_GRACE_MS) return true;
-        const w = ev.width || 0;
-        const h = ev.height || 0;
-        if (w > PALM_SIZE_PX || h > PALM_SIZE_PX) return true;
+        if ((ev.width || 0) > PALM_SIZE_PX || (ev.height || 0) > PALM_SIZE_PX) return true;
       }
     }
     return false;
@@ -473,18 +530,49 @@ public static class TabletCompanionHtml
     }
     activePointerId = null;
     activePointerType = null;
+    lockedWorld = null;
+    lockedView = null;
+    lastAcceptedScreen = null;
+    consecutiveSpikes = 0;
+    flushPendingMirrorFrame();
   }
 
-  // Track pen hovering above screen (Apple Pencil Hover / S Pen Air View)
+  function commitActiveStroke() {
+    if (!activeStroke) return;
+    flushPoints();
+    sendJson({ type: 'stroke_end', id: activeStroke.id });
+    localStrokes.push(activeStroke);
+    activeStroke = null;
+    drawLocalInk();
+  }
+
+  function startStrokeAt(sx, sy, ev, now) {
+    const refW = lockedWorld || { x: world.x, y: world.y, w: world.w, h: world.h };
+    const refV = lockedView || { ox: view.ox, oy: view.oy, scale: view.scale };
+    const [wx, wy] = screenToWorld(sx, sy, refW, refV);
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return false;
+
+    lockedWorld = refW;
+    lockedView = refV;
+    lastAcceptedScreen = { x: sx, y: sy, t: now };
+    consecutiveSpikes = 0;
+
+    const p = ev.pointerType === 'pen' ? Math.max(0.08, Math.min(1, ev.pressure || 0.5)) : 0.55;
+    const tx = Number.isFinite(ev.tiltX) ? ev.tiltX : 0;
+    const ty = Number.isFinite(ev.tiltY) ? ev.tiltY : 0;
+    activeStroke = { id: uuid(), penType, color, thickness, opacity, pts: [[wx, wy, p, tx, ty, now]] };
+    pendingPts = [];
+    sendJson({ type: 'stroke_begin', id: activeStroke.id, penType, color, thickness, opacity, x: wx, y: wy, p, tx, ty, t: now });
+    drawLocalInk();
+    return true;
+  }
+
   function trackPenProximity(ev) {
-    if (ev.pointerType === 'pen') {
-      lastPenTime = Date.now();
-    }
+    if (ev.pointerType === 'pen') lastPenTime = Date.now();
   }
   stage.addEventListener('pointerover', trackPenProximity, { passive: true });
   stage.addEventListener('pointerenter', trackPenProximity, { passive: true });
 
-  // Prevent iOS Safari / Android Chrome zoom, scroll, callout, pull-to-refresh, context menu inside stage
   ['touchstart','touchmove','touchend','touchcancel','gesturestart','gesturechange','gestureend','contextmenu','selectstart','dblclick'].forEach(evt => {
     stage.addEventListener(evt, (e) => { e.preventDefault(); }, { passive: false });
   });
@@ -493,40 +581,45 @@ public static class TabletCompanionHtml
     ev.preventDefault();
     const now = Date.now();
 
+    if (!reportedPointerTypes.has(ev.pointerType)) {
+      reportedPointerTypes.add(ev.pointerType);
+    }
+
     if (ev.pointerType === 'pen') {
       lastPenTime = now;
       isPenDown = true;
-      // Retroactively cancel accidental palm touch that started right before stylus touched down
       if (activePointerId !== null && activePointerType === 'touch' && (now - activeStrokeStartAt) <= RETRO_CANCEL_MS) {
         cancelActiveStrokeForPalm();
       }
     }
 
     if (isPalmTouch(ev)) {
+      blockedTouchCount++;
       if (palmMode === 'pen' && ev.pointerType === 'touch') {
-        showHint('🛡 Đã chặn chạm tay (Chế độ Chỉ bút — đổi ở nút 🛡 nếu muốn vẽ bằng tay)', 2400);
+        showHint(`🛡 Đã chặn ${blockedTouchCount} chạm tay (${ev.pointerType}) • Chỉ ngòi bút mới vẽ`, 2200);
       }
       return;
     }
 
     if (activePointerId !== null) return;
+    const pt = getStagePoint(ev);
+    if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+    if (!isInsidePaper(pt.x, pt.y, world, view)) return;
+
     activePointerId = ev.pointerId;
     activePointerType = ev.pointerType;
     activeStrokeStartAt = now;
     try { inkCanvas.setPointerCapture(ev.pointerId); } catch {}
 
-    const [wx, wy] = clientToWorld(ev);
     if (isEraser) {
+      const [wx, wy] = screenToWorld(pt.x, pt.y, world, view);
       sendJson({ type: 'erase_at', x: wx, y: wy, radius: Math.max(16, thickness * 3.0) / Math.max(0.25, view.scale) });
       return;
     }
 
-    const p = ev.pointerType === 'pen' ? Math.max(0.08, Math.min(1, ev.pressure || 0.5)) : 0.55;
-    const tx = ev.tiltX || 0, ty = ev.tiltY || 0, t = now;
-    activeStroke = { id: uuid(), penType, color, thickness, opacity, pts: [[wx, wy, p, tx, ty, t]] };
-    pendingPts = [];
-    sendJson({ type: 'stroke_begin', id: activeStroke.id, penType, color, thickness, opacity, x: wx, y: wy, p, tx, ty, t });
-    drawLocalInk();
+    lockedWorld = { x: world.x, y: world.y, w: world.w, h: world.h };
+    lockedView = { ox: view.ox, oy: view.oy, scale: view.scale };
+    startStrokeAt(pt.x, pt.y, ev, now);
   }, { passive: false });
 
   inkCanvas.addEventListener('pointermove', (ev) => {
@@ -537,56 +630,102 @@ public static class TabletCompanionHtml
     }
     ev.preventDefault();
 
-    // If in Auto mode and contact widened into a palm mid-stroke right at start, drop it
     if (palmMode === 'auto' && ev.pointerType === 'touch' && ((ev.width || 0) > PALM_SIZE_PX + 8 || (ev.height || 0) > PALM_SIZE_PX + 8) && (Date.now() - activeStrokeStartAt) <= RETRO_CANCEL_MS) {
       cancelActiveStrokeForPalm();
       return;
     }
 
-    const events = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
     if (isEraser) {
       const now = Date.now();
       if (now - lastEraseSend >= 26) {
         lastEraseSend = now;
-        const [wx, wy] = clientToWorld(ev);
-        sendJson({ type: 'erase_at', x: wx, y: wy, radius: Math.max(16, thickness * 3.0) / Math.max(0.25, view.scale) });
+        const pt = getStagePoint(ev);
+        if (Number.isFinite(pt.x) && Number.isFinite(pt.y) && isInsidePaper(pt.x, pt.y, world, view)) {
+          const [wx, wy] = screenToWorld(pt.x, pt.y, world, view);
+          sendJson({ type: 'erase_at', x: wx, y: wy, radius: Math.max(16, thickness * 3.0) / Math.max(0.25, view.scale) });
+        }
       }
       return;
     }
 
-    if (!activeStroke) return;
-    for (const ce of events) {
-      const [wx, wy] = clientToWorld(ce);
-      const p = ce.pointerType === 'pen' ? Math.max(0.08, Math.min(1, ce.pressure || 0.5)) : 0.55;
-      const pt = [wx, wy, p, ce.tiltX || 0, ce.tiltY || 0, Date.now()];
-      activeStroke.pts.push(pt);
-      pendingPts.push(pt);
+    if (!activeStroke || !lastAcceptedScreen) return;
+    const now = Date.now();
+    // Use the primary event only (avoids well-known Android/Chrome getCoalescedEvents stale-coord jump bugs!)
+    const pt = getStagePoint(ev);
+    if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+
+    const dx = pt.x - lastAcceptedScreen.x;
+    const dy = pt.y - lastAcceptedScreen.y;
+    const dist = Math.hypot(dx, dy);
+    const dt = Math.max(0, now - lastAcceptedScreen.t);
+
+    // Drop micro-jitter < 0.7px
+    if (dist < 0.7) return;
+
+    // Anti-spike jump filter: NEVER connect a sudden digitizer/palm jump with a giant straight line!
+    if (dist > MAX_JUMP_ABS_PX || (dist > MAX_JUMP_FAST_PX && dt < MAX_JUMP_FAST_MS)) {
+      consecutiveSpikes++;
+      filteredSpikeCount++;
+      if (consecutiveSpikes >= SPIKE_REANCHOR_COUNT && isInsidePaper(pt.x, pt.y, lockedWorld, lockedView)) {
+        // Real fast relocation: break cleanly into a brand new stroke instead of drawing a spiderweb line!
+        commitActiveStroke();
+        startStrokeAt(pt.x, pt.y, ev, now);
+      } else if (filteredSpikeCount === 1 || filteredSpikeCount % 8 === 0) {
+        showHint(`⚡ Đã lọc ${filteredSpikeCount} điểm nhảy cảm ứng để nét viết sạch`, 1800);
+      }
+      return;
     }
+
+    consecutiveSpikes = 0;
+    lastAcceptedScreen = { x: pt.x, y: pt.y, t: now };
+    const [wx, wy] = screenToWorld(pt.x, pt.y, lockedWorld, lockedView);
+    if (!Number.isFinite(wx) || !Number.isFinite(wy)) return;
+
+    const p = ev.pointerType === 'pen' ? Math.max(0.08, Math.min(1, ev.pressure || 0.5)) : 0.55;
+    const tx = Number.isFinite(ev.tiltX) ? ev.tiltX : 0;
+    const ty = Number.isFinite(ev.tiltY) ? ev.tiltY : 0;
+    const inkPt = [wx, wy, p, tx, ty, now];
+    activeStroke.pts.push(inkPt);
+    pendingPts.push(inkPt);
+
     scheduleFlush();
     drawLocalInk();
   }, { passive: false });
 
   function finishPointer(ev) {
-    if (ev.pointerType === 'pen') {
+    if (ev && ev.pointerType === 'pen') {
       isPenDown = false;
       lastPenTime = Date.now();
     }
-    if (ev.pointerId !== activePointerId) return;
-    ev.preventDefault();
+    if (activePointerId === null) return;
+    if (ev && ev.pointerId !== undefined && ev.pointerId !== activePointerId) return;
+    if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+
     activePointerId = null;
     activePointerType = null;
-    if (isEraser) { sendJson({ type: 'request_sync' }); return; }
-    if (!activeStroke) return;
-    flushPoints();
-    sendJson({ type: 'stroke_end', id: activeStroke.id });
-    localStrokes.push(activeStroke);
-    activeStroke = null;
-    drawLocalInk();
+    lastAcceptedScreen = null;
+    consecutiveSpikes = 0;
+
+    if (isEraser) {
+      lockedWorld = null;
+      lockedView = null;
+      sendJson({ type: 'request_sync' });
+      flushPendingMirrorFrame();
+      return;
+    }
+    commitActiveStroke();
+    lockedWorld = null;
+    lockedView = null;
+    flushPendingMirrorFrame();
   }
   inkCanvas.addEventListener('pointerup', finishPointer, { passive: false });
   inkCanvas.addEventListener('pointercancel', finishPointer, { passive: false });
+  inkCanvas.addEventListener('lostpointercapture', finishPointer, { passive: false });
+  window.addEventListener('pointerup', finishPointer, { passive: true });
+  window.addEventListener('pointercancel', finishPointer, { passive: true });
+  window.addEventListener('blur', () => finishPointer(null));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) finishPointer(null); });
 
-  // Toolbar controls
   function selectToolBtn(id) {
     ['penReg','penFnt','penHl','toolErase'].forEach(k => document.getElementById(k).classList.toggle('active', k === id));
   }
@@ -613,7 +752,7 @@ public static class TabletCompanionHtml
       showHint('✋ Tự động: Tự bỏ qua lòng bàn tay & tạm khóa tay khi dùng bút');
     } else if (palmMode === 'auto') {
       palmMode = 'all';
-      showHint('👆 Bút & Tay: Cho phép vẽ bằng cả ngón tay lẫn bút cảm ứng');
+      showHint('👆 Bút & Tay: Cho phép vẽ bằng cả ngón tay lẫn bút cảm ứng (đã bật lọc nét nhảy)');
     } else {
       palmMode = 'pen';
       showHint('🛡 Chỉ bút (Chống tì tay tuyệt đối): Tì tay thoải mái, chỉ ngòi bút mới vẽ');
@@ -639,7 +778,7 @@ public static class TabletCompanionHtml
   updatePalmButton();
   resize();
   connectWs();
-  showHint('🛡 Đang bật Chống tì tay (Chỉ bút) — Màn hình đồng bộ y hệt máy tính', 4200);
+  showHint('🛡 Chống tì tay (Chỉ bút) + Lọc nét nhảy • Đồng bộ trực tiếp với máy tính', 4200);
 })();
 </script>
 </body>

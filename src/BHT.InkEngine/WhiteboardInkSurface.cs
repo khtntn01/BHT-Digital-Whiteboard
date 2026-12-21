@@ -827,6 +827,8 @@ public sealed class WhiteboardInkSurface : FrameworkElement
 
     public void BeginRemoteStroke(StrokeData stroke)
     {
+        stroke.Points.RemoveAll(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y));
+        if (stroke.Points.Count == 0) return;
         _remoteLiveStrokes[stroke.Id] = stroke;
         RenderLiveStroke();
         SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
@@ -835,8 +837,23 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     public void AppendRemoteStrokePoints(Guid strokeId, IReadOnlyList<InkPoint> points)
     {
         if (!_remoteLiveStrokes.TryGetValue(strokeId, out var stroke)) return;
+        bool added = false;
         foreach (var pt in points)
+        {
+            if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y)) continue;
+            // Reject corrupted digitizer/network jump spikes (> 500 world units in < 40 ms)
+            if (stroke.Points.Count > 0)
+            {
+                var prev = stroke.Points[^1];
+                double dist = prev.DistanceTo(pt);
+                double dt = pt.TimestampMs - prev.TimestampMs;
+                if (dist > 500.0 && dt >= 0 && dt < 45.0)
+                    continue;
+            }
             stroke.Points.Add(pt);
+            added = true;
+        }
+        if (!added) return;
         RenderLiveStroke();
         SurfaceVisualUpdated?.Invoke(this, EventArgs.Empty);
     }
@@ -880,7 +897,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         return true;
     }
 
-    public byte[] RenderSnapshotJpeg(out WorldRect visibleWorldBounds, int maxWidth = 1280, int quality = 76)
+    public byte[] RenderSnapshotJpeg(out WorldRect visibleWorldBounds, int maxWidth = 1440, int quality = 82)
     {
         visibleWorldBounds = GetVisibleWorldBounds();
         int aw = Math.Max(64, (int)Math.Round(ActualWidth > 10 ? ActualWidth : 1280));
@@ -889,29 +906,23 @@ public sealed class WhiteboardInkSurface : FrameworkElement
         double scale = aw > maxWidth ? (double)maxWidth / aw : 1.0;
         int tw = Math.Max(64, (int)Math.Round(aw * scale));
         int th = Math.Max(64, (int)Math.Round(ah * scale));
+        double dpi = 96.0 * scale;
 
-        var dv = new DrawingVisual();
-        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
-        using (var dc = dv.RenderOpen())
-        {
-            dc.PushTransform(new ScaleTransform(scale, scale));
+        // Render the 5 layered DrawingVisuals directly at exact DPI instead of VisualBrush(this)
+        // so the tablet always gets a pixel-identical mirror regardless of Windows DPI scaling.
+        var baseVisual = new DrawingVisual();
+        using (var dc = baseVisual.RenderOpen())
             dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, aw, ah));
-            var vb = new VisualBrush(this)
-            {
-                Stretch = Stretch.None,
-                AlignmentX = AlignmentX.Left,
-                AlignmentY = AlignmentY.Top,
-                Viewbox = new Rect(0, 0, aw, ah),
-                ViewboxUnits = BrushMappingMode.Absolute
-            };
-            dc.DrawRectangle(vb, null, new Rect(0, 0, aw, ah));
-            dc.Pop();
-        }
 
-        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, 96, 96, PixelFormats.Pbgra32);
-        rtb.Render(dv);
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(tw, th, dpi, dpi, PixelFormats.Pbgra32);
+        rtb.Render(baseVisual);
+        rtb.Render(_backgroundVisual);
+        rtb.Render(_underlayElementsVisual);
+        rtb.Render(_bakedStrokesVisual);
+        rtb.Render(_liveStrokeVisual);
+        rtb.Render(_overlayVisual);
 
-        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 40, 95) };
+        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = Math.Clamp(quality, 45, 95) };
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
         using var ms = new System.IO.MemoryStream();
         encoder.Save(ms);
