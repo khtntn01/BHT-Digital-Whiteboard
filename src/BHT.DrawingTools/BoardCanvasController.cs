@@ -20,6 +20,7 @@ public sealed class BoardCanvasController
     private PointerAction _action;
     private Point _startWorld;
     private Point _lastWorld;
+    private Point _pointerDownScreen;
     private int _resizeHandleIndex = -1; // 0:TL, 1:TR, 2:BR, 3:BL, 4:T, 5:R, 6:B, 7:L
     private ShapeElement? _previewShape;
     private WorldRect _marqueeRect = WorldRect.Empty;
@@ -45,6 +46,7 @@ public sealed class BoardCanvasController
         var worldPt = new Point(wx, wy);
         _startWorld = worldPt;
         _lastWorld = worldPt;
+        _pointerDownScreen = screenPt;
 
         if (Instrument.IsVisible && Instrument.TryPointerDown(wx, wy))
         {
@@ -55,6 +57,43 @@ public sealed class BoardCanvasController
 
         if (_surface.CurrentTool == ActiveTool.Shape)
         {
+            // Allow interacting with already-selected object handles or moving it without leaving Shape tool
+            if (Selection.HasSelection)
+            {
+                var bounds = Selection.GetSelectionBounds(_surface.Page);
+                if (Selection.SelectedElementIds.Count == 1 &&
+                    _surface.Page.Elements.FirstOrDefault(e => Selection.SelectedElementIds.Contains(e.Id)) is Solid3DElement)
+                {
+                    double orbitX = bounds.X + bounds.Width * 0.5;
+                    double orbitY = bounds.Y - 26.0 / _surface.Transform.Zoom;
+                    double orbTol = 14.0 / _surface.Transform.Zoom;
+                    if ((Math.Abs(wx - orbitX) <= orbTol && Math.Abs(wy - orbitY) <= orbTol) ||
+                        (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && bounds.Contains(wx, wy)))
+                    {
+                        _action = PointerAction.Rotate3D;
+                        return;
+                    }
+                }
+
+                int handle = HitTestResizeHandle(bounds, wx, wy, 12.0 / _surface.Transform.Zoom);
+                if (handle >= 0)
+                {
+                    _action = PointerAction.ResizeSelection;
+                    _resizeHandleIndex = handle;
+                    return;
+                }
+
+                if (bounds.Contains(wx, wy))
+                {
+                    _action = PointerAction.MoveSelection;
+                    return;
+                }
+
+                // Pressing outside selected shape clears selection so user can immediately drag to draw a new shape
+                Selection.Clear();
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             _action = PointerAction.DrawShape;
             _previewShape = ShapeRenderer.CreateFromDrag(
                 ActiveShapeKind, worldPt, worldPt,
@@ -220,7 +259,19 @@ public sealed class BoardCanvasController
         }
         else if (_action == PointerAction.DrawShape && _previewShape != null)
         {
-            if (_previewShape.Width >= 8 || _previewShape.Height >= 8)
+            double dragScreenDist = Math.Sqrt(
+                Math.Pow(screenPt.X - _pointerDownScreen.X, 2) +
+                Math.Pow(screenPt.Y - _pointerDownScreen.Y, 2));
+
+            if (dragScreenDist < 7.0)
+            {
+                // Click (not drag) after drawing -> select clicked shape WITHOUT forcing top menu back to Select tool
+                _surface.Transform.ScreenToWorld(screenPt.X, screenPt.Y, out double wx, out double wy);
+                bool additive = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                Selection.HitTestAndSelect(_surface.Page, wx, wy, additive);
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else if (_previewShape.Width >= 8 || _previewShape.Height >= 8)
             {
                 var committed = _previewShape;
                 _surface.UndoRedo.ExecuteCommand(new BHT.Core.UndoRedo.AddElementCommand(_surface.Page, committed, "Vẽ hình học"));

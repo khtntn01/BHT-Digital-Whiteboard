@@ -7,7 +7,7 @@ public sealed class StrokeData
     public Guid Id { get; set; } = Guid.NewGuid();
     public PenType PenType { get; set; } = PenType.Regular;
     public string ColorHex { get; set; } = "#FF1A1F36";
-    public double Thickness { get; set; } = 3.5;
+    public double Thickness { get; set; } = 1.0;
     public double Opacity { get; set; } = 1.0;
     public bool UsePressure { get; set; } = true;
     public bool UseTilt { get; set; } = true;

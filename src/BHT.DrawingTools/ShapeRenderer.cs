@@ -19,7 +19,11 @@ public static class ShapeRenderer
             EndLineCap = PenLineCap.Round,
             LineJoin = PenLineJoin.Round
         };
-        if (shape.ShapeKind == ShapeKind.DashedLine || shape.IsDashed)
+        if (string.Equals(shape.LineDashPattern, "Dot", StringComparison.OrdinalIgnoreCase))
+            pen.DashStyle = DashStyles.Dot;
+        else if (string.Equals(shape.LineDashPattern, "DashDot", StringComparison.OrdinalIgnoreCase))
+            pen.DashStyle = DashStyles.DashDot;
+        else if (shape.ShapeKind == ShapeKind.DashedLine || shape.IsDashed || string.Equals(shape.LineDashPattern, "Dash", StringComparison.OrdinalIgnoreCase))
             pen.DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0);
         pen.Freeze();
 
@@ -46,7 +50,10 @@ public static class ShapeRenderer
             {
                 var (p1, p2) = GetEndpoints(shape);
                 dc.DrawLine(pen, p1, p2);
-                DrawArrowHead(dc, strokeBrush, p1, p2, Math.Max(10, shape.StrokeThickness * 4.0));
+                double headSz = Math.Max(8, Math.Max(shape.ArrowHeadSize, shape.StrokeThickness * 3.5));
+                DrawArrowHead(dc, strokeBrush, p1, p2, headSz);
+                if (shape.ShowArrowAtStart)
+                    DrawArrowHead(dc, strokeBrush, p2, p1, headSz);
                 break;
             }
 
@@ -56,6 +63,28 @@ public static class ShapeRenderer
                 double r = Math.Max(2, d * 0.5);
                 var center = new Point(shape.X + shape.Width * 0.5, shape.Y + shape.Height * 0.5);
                 dc.DrawEllipse(fillBrush, pen, center, r, r);
+
+                if (shape.ShowRadius && r >= 10)
+                {
+                    const double radAngle = -0.6; // ~ -34 deg
+                    var edgePt = new Point(center.X + r * Math.Cos(radAngle), center.Y + r * Math.Sin(radAngle));
+                    var radPen = new Pen(strokeBrush, Math.Max(1.0, shape.StrokeThickness * 0.75))
+                    {
+                        DashStyle = new DashStyle(new[] { 4.0, 3.0 }, 0)
+                    };
+                    radPen.Freeze();
+                    dc.DrawLine(radPen, center, edgePt);
+                    var midPt = new Point((center.X + edgePt.X) * 0.5 - 6, (center.Y + edgePt.Y) * 0.5 - 18);
+                    DrawLabel(dc, "R", midPt.X, midPt.Y, 13, strokeBrush, new Typeface("Segoe UI"));
+                }
+
+                if (shape.ShowCenter)
+                {
+                    double dotR = Math.Max(3.0, Math.Min(6.5, shape.StrokeThickness * 1.2 + 1.5));
+                    dc.DrawEllipse(strokeBrush, null, center, dotR, dotR);
+                    if (!string.IsNullOrWhiteSpace(shape.CenterLabel))
+                        DrawLabel(dc, shape.CenterLabel.Trim(), center.X + dotR + 4, center.Y + 2, 14, strokeBrush, new Typeface("Segoe UI"));
+                }
                 break;
             }
 
@@ -63,6 +92,13 @@ public static class ShapeRenderer
             {
                 var center = new Point(shape.X + shape.Width * 0.5, shape.Y + shape.Height * 0.5);
                 dc.DrawEllipse(fillBrush, pen, center, Math.Max(2, shape.Width * 0.5), Math.Max(2, shape.Height * 0.5));
+                if (shape.ShowCenter)
+                {
+                    double dotR = Math.Max(3.0, Math.Min(6.5, shape.StrokeThickness * 1.2 + 1.5));
+                    dc.DrawEllipse(strokeBrush, null, center, dotR, dotR);
+                    if (!string.IsNullOrWhiteSpace(shape.CenterLabel))
+                        DrawLabel(dc, shape.CenterLabel.Trim(), center.X + dotR + 4, center.Y + 2, 14, strokeBrush, new Typeface("Segoe UI"));
+                }
                 break;
             }
 
@@ -105,7 +141,7 @@ public static class ShapeRenderer
                     }
                     else
                     {
-                        int sides = 6;
+                        int sides = Math.Clamp(shape.PolygonSides, 3, 24);
                         double cx = shape.X + shape.Width * 0.5;
                         double cy = shape.Y + shape.Height * 0.5;
                         double rx = Math.Max(4, shape.Width * 0.5);
@@ -139,7 +175,7 @@ public static class ShapeRenderer
                     else
                     {
                         var p0 = new Point(shape.X, shape.Y + shape.Height);
-                        var pCtrl = new Point(shape.X + shape.Width * 0.5, shape.Y - shape.Height * 0.35);
+                        var pCtrl = new Point(shape.X + shape.Width * 0.5, shape.Y + shape.Height * shape.CurveBulge);
                         var p2 = new Point(shape.X + shape.Width, shape.Y + shape.Height);
                         if (shape.ControlPoints.Count == 3)
                         {
@@ -176,6 +212,14 @@ public static class ShapeRenderer
                 }
                 geo.Freeze();
                 dc.DrawGeometry(null, pen, geo);
+                if (shape.ShowCenter)
+                {
+                    var center = new Point(cx, cy);
+                    double dotR = Math.Max(3.0, Math.Min(6.0, shape.StrokeThickness * 1.1 + 1.5));
+                    dc.DrawEllipse(strokeBrush, null, center, dotR, dotR);
+                    if (!string.IsNullOrWhiteSpace(shape.CenterLabel))
+                        DrawLabel(dc, shape.CenterLabel.Trim(), center.X + dotR + 3, center.Y + 2, 13, strokeBrush, new Typeface("Segoe UI"));
+                }
                 break;
             }
 
@@ -225,6 +269,28 @@ public static class ShapeRenderer
         double top = shape.Y;
         double bottom = shape.Y + shape.Height;
 
+        double step = Math.Clamp(shape.AxisPixelsPerUnit <= 0 ? 32.0 : shape.AxisPixelsPerUnit, 14.0, 96.0);
+        int maxTickX = (int)Math.Floor((shape.Width * 0.5 - 18) / step);
+        int maxTickY = (int)Math.Floor((shape.Height * 0.5 - 18) / step);
+
+        if (shape.ShowGridLines)
+        {
+            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(46, 100, 116, 139)), 0.9);
+            gridPen.Freeze();
+            for (int i = -maxTickX; i <= maxTickX; i++)
+            {
+                if (i == 0) continue;
+                double gx = ox + i * step;
+                dc.DrawLine(gridPen, new Point(gx, top + 8), new Point(gx, bottom - 8));
+            }
+            for (int j = -maxTickY; j <= maxTickY; j++)
+            {
+                if (j == 0) continue;
+                double gy = oy - j * step;
+                dc.DrawLine(gridPen, new Point(left + 8, gy), new Point(right - 8, gy));
+            }
+        }
+
         // X axis & Y axis
         dc.DrawLine(pen, new Point(left, oy), new Point(right, oy));
         DrawArrowHead(dc, labelBrush, new Point(left, oy), new Point(right, oy), 11);
@@ -232,13 +298,10 @@ public static class ShapeRenderer
         dc.DrawLine(pen, new Point(ox, bottom), new Point(ox, top));
         DrawArrowHead(dc, labelBrush, new Point(ox, bottom), new Point(ox, top), 11);
 
-        // Tick marks every 32px
-        double step = 32;
         var tickPen = new Pen(labelBrush, Math.Max(1.0, pen.Thickness * 0.6));
         tickPen.Freeze();
 
         var typeface = new Typeface("Segoe UI");
-        int maxTickX = (int)Math.Floor((shape.Width * 0.5 - 18) / step);
         for (int i = -maxTickX; i <= maxTickX; i++)
         {
             if (i == 0) continue;
@@ -248,7 +311,6 @@ public static class ShapeRenderer
                 DrawLabel(dc, i.ToString(CultureInfo.InvariantCulture), tx - 5, oy + 6, 11, labelBrush, typeface);
         }
 
-        int maxTickY = (int)Math.Floor((shape.Height * 0.5 - 18) / step);
         for (int j = -maxTickY; j <= maxTickY; j++)
         {
             if (j == 0) continue;
@@ -258,9 +320,12 @@ public static class ShapeRenderer
                 DrawLabel(dc, j.ToString(CultureInfo.InvariantCulture), ox + 7, ty - 7, 11, labelBrush, typeface);
         }
 
-        DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
-        DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
-        DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
+        if (shape.ShowAxisNames)
+        {
+            DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
+            DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
+            DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
+        }
     }
 
     private static void DrawLabel(DrawingContext dc, string text, double x, double y, double size, Brush brush, Typeface tf)
@@ -332,6 +397,18 @@ public static class ShapeRenderer
         {
             var (p1, p2) = GetEndpoints(shape);
             return StrokeMath.DistancePointToSegment(wx, wy, p1.X, p1.Y, p2.X, p2.Y) <= tol + shape.StrokeThickness;
+        }
+        if (shape.ShapeKind == ShapeKind.Curve && shape.ControlPoints.Count >= 2)
+        {
+            double maxDist = tol + shape.StrokeThickness + 4.0;
+            for (int i = 1; i < shape.ControlPoints.Count; i++)
+            {
+                var a = shape.ControlPoints[i - 1];
+                var b = shape.ControlPoints[i];
+                if (StrokeMath.DistancePointToSegment(wx, wy, a.X, a.Y, b.X, b.Y) <= maxDist)
+                    return true;
+            }
+            return false;
         }
         return shape.Bounds.Inflate(tol).Contains(wx, wy);
     }

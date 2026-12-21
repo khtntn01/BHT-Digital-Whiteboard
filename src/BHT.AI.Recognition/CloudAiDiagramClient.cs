@@ -112,15 +112,16 @@ public static class CloudAiDiagramClient
         var sb = new StringBuilder();
         sb.AppendLine("You are a precise Vietnamese Math & Physics Whiteboard Drawing Engine.");
         sb.AppendLine("CRITICAL RULES:");
-        sb.AppendLine("1. Draw ONLY the exact geometric figures, vertices, edges, equations, or physics components requested by the user.");
-        sb.AppendLine("2. DO NOT invent unrequested formulas, commentary boxes, explanatory sentences, or extra auxiliary lines.");
-        sb.AppendLine("3. Respond ONLY with raw valid JSON matching this schema (no markdown fences):");
+        sb.AppendLine("1. Draw ONLY the exact geometric figures, vertices, edges, labels, angles, altitudes, tangents, or physics components explicitly present in the user's prompt/problem.");
+        sb.AppendLine("2. STRICTLY FORBIDDEN: DO NOT invent unrequested diagonals (AC, BD), altitudes (AH, H), centers (O, G), auxiliary lines, problem statements, formulas, solved numeric answers, or commentary boxes.");
+        sb.AppendLine("3. Use the exact vertex letters stated in the problem (e.g. if user says ΔMNP, label M, N, P — NOT A, B, C).");
+        sb.AppendLine("4. Respond ONLY with raw valid JSON matching this schema (no markdown fences):");
         sb.AppendLine("{");
-        sb.AppendLine("  \"summary\": \"short Vietnamese status\",");
-        sb.AppendLine("  \"answerText\": \"concise answer/result only if question asked, otherwise short confirmation\",");
+        sb.AppendLine("  \"summary\": \"short Vietnamese confirmation\",");
+        sb.AppendLine("  \"answerText\": \"short confirmation of drawn figure ONLY (do NOT rewrite or expand the problem)\",");
         sb.AppendLine("  \"solid3d\": null or { \"kind\": \"PyramidSquareRegular|PyramidSquarePerpSA|PyramidTriangleRegular|Cuboid|TriangularPrism|Cone|Cylinder|Sphere\", \"yaw\": 28, \"pitch\": 22, \"labelOverrides\": {\"A\":\"M\"}, \"hiddenLabels\": [\"O\"], \"edgeStyles\": {\"SA\":{\"colorHex\":\"#FFDC2626\",\"thickness\":3.5,\"dashed\":false}} },");
         sb.AppendLine("  \"graphs\": [{ \"expression\": \"y = x^2\", \"colorHex\": \"#FFDC2626\", \"xRange\": 6 }],");
-        sb.AppendLine("  \"shapes\": [{ \"shapeKind\": \"Line|DashedLine|Arrow|Circle|Ellipse|Square|Rectangle|Triangle|Polygon|Curve|CircularArc|CoordinateAxis\", \"x\": 0, \"y\": 0, \"width\": 120, \"height\": 80, \"p1\": [0,0], \"p2\": [120,80], \"colorHex\": \"#FF1E293B\", \"fillColorHex\": \"#00000000\", \"thickness\": 2.6, \"isDashed\": false }],");
+        sb.AppendLine("  \"shapes\": [{ \"shapeKind\": \"Line|DashedLine|Arrow|Circle|Ellipse|Square|Rectangle|Triangle|Polygon|Curve|CircularArc|CoordinateAxis\", \"x\": 0, \"y\": 0, \"width\": 120, \"height\": 80, \"p1\": [0,0], \"p2\": [120,80], \"colorHex\": \"#FF1E293B\", \"fillColorHex\": \"#00000000\", \"thickness\": 2.2, \"isDashed\": false, \"showCenter\": false, \"centerLabel\": \"O\", \"showRadius\": false }],");
         sb.AppendLine("  \"texts\": [{ \"text\": \"A\", \"x\": 0, \"y\": 0, \"fontSize\": 16, \"colorHex\": \"#FF1E293B\", \"isBold\": true }]");
         sb.AppendLine("}");
         sb.AppendLine($"Local origin anchor is (x={Math.Round(spawnX)}, y={Math.Round(spawnY)}); keep coordinates relative around ({Math.Round(spawnX)}..{Math.Round(spawnX + 420)}, {Math.Round(spawnY)}..{Math.Round(spawnY + 340)}).");
@@ -283,7 +284,10 @@ public static class CloudAiDiagramClient
                     StrokeColorHex = s.TryGetProperty("colorHex", out var cEl) ? cEl.GetString() ?? "#FF1E293B" : "#FF1E293B",
                     FillColorHex = s.TryGetProperty("fillColorHex", out var fEl) ? fEl.GetString() ?? "#00000000" : "#00000000",
                     StrokeThickness = s.TryGetProperty("thickness", out var tEl) && tEl.TryGetDouble(out double vt) ? vt : 2.6,
-                    IsDashed = s.TryGetProperty("isDashed", out var dEl) && dEl.ValueKind == JsonValueKind.True
+                    IsDashed = s.TryGetProperty("isDashed", out var dEl) && dEl.ValueKind == JsonValueKind.True,
+                    ShowCenter = s.TryGetProperty("showCenter", out var scEl) && scEl.ValueKind == JsonValueKind.True,
+                    CenterLabel = s.TryGetProperty("centerLabel", out var clEl) ? clEl.GetString() ?? "O" : "O",
+                    ShowRadius = s.TryGetProperty("showRadius", out var srEl) && srEl.ValueKind == JsonValueKind.True
                 };
                 if (s.TryGetProperty("p1", out var p1El) && p1El.ValueKind == JsonValueKind.Array && p1El.GetArrayLength() >= 2 &&
                     s.TryGetProperty("p2", out var p2El) && p2El.ValueKind == JsonValueKind.Array && p2El.GetArrayLength() >= 2)

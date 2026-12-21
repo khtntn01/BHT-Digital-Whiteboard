@@ -42,18 +42,17 @@
                 <WrapPanel VerticalAlignment="Center">
                     <!-- File & History -->
                     <ToggleButton x:Name="BtnMenuPopup" Content="☰ Tệp" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,2" Padding="10,6" Click="PopupToggle_Click" Tag="PopupFile"/>
-                    <Button x:Name="BtnSaveDoc" Content="💾 Lưu" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,4,2" ToolTip="Lưu dự án (Ctrl+S)" Click="BtnSaveDoc_Click"/>
-                    <Button x:Name="BtnOpenSample" Content="🎓 Mẫu" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,6,2" ToolTip="Mở bài giảng mẫu" Click="BtnOpenSample_Click"/>
+                    <Button x:Name="BtnSaveDoc" Content="💾 Lưu" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,6,2" ToolTip="Lưu dự án (Ctrl+S)" Click="BtnSaveDoc_Click"/>
 
                     <Button x:Name="BtnUndo" Content="↩" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,3,2" ToolTip="Hoàn tác (Ctrl+Z)" Click="BtnUndo_Click"/>
                     <Button x:Name="BtnRedo" Content="↪" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,8,2" ToolTip="Làm lại (Ctrl+Y)" Click="BtnRedo_Click"/>
 
                     <Border Width="1" Height="26" Background="{DynamicResource BorderBrushSoft}" Margin="0,0,8,2"/>
 
-                    <!-- 3-Pen Quick Dots (Ballpoint, Fountain, Highlighter ONLY) -->
-                    <ToggleButton x:Name="QuickPenBlack" Background="#FF111827" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút bi (Đen)" Click="QuickPenSlot_Click" Tag="Regular|#FF111827|3.2|1.0"/>
-                    <ToggleButton x:Name="QuickPenBlue" Background="#FF1D4ED8" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút mực (Xanh)" Click="QuickPenSlot_Click" Tag="Fountain|#FF1D4ED8|3.6|1.0"/>
-                    <ToggleButton x:Name="QuickPenRed" Background="#FFDC2626" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút bi (Đỏ)" Click="QuickPenSlot_Click" Tag="Regular|#FFDC2626|3.8|1.0"/>
+                    <!-- 3-Pen Quick Dots (Ballpoint, Fountain, Highlighter ONLY - 1 px default for writing pens) -->
+                    <ToggleButton x:Name="QuickPenBlack" Background="#FF111827" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút bi (Đen, 1 px)" Click="QuickPenSlot_Click" Tag="Regular|#FF111827|1.0|1.0"/>
+                    <ToggleButton x:Name="QuickPenBlue" Background="#FF1D4ED8" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút mực (Xanh, 1 px)" Click="QuickPenSlot_Click" Tag="Fountain|#FF1D4ED8|1.0|1.0"/>
+                    <ToggleButton x:Name="QuickPenRed" Background="#FFDC2626" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút bi (Đỏ, 1 px)" Click="QuickPenSlot_Click" Tag="Regular|#FFDC2626|1.0|1.0"/>
                     <ToggleButton x:Name="QuickPenHighlight" Background="#FFFACC15" Style="{StaticResource QuickPenDotStyle}" ToolTip="Bút highlight (Vàng)" Click="QuickPenSlot_Click" Tag="Highlighter|#FFFACC15|18.0|0.42"/>
 
                     <!-- Main Horizontal Tool Icons (Selecting any tool displays its properties on the Right Panel) -->
@@ -141,17 +140,18 @@
                                 </WrapPanel>
 
                                 <DockPanel Margin="0,2,0,4">
-                                    <TextBlock x:Name="TxtThickness" DockPanel.Dock="Right" Text="3.5 px" FontSize="12" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="TxtThickness" DockPanel.Dock="Right" Text="1.0 px" FontSize="12" FontWeight="SemiBold"/>
                                     <TextBlock Text="Độ dày nét:" FontSize="12"/>
                                 </DockPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                    <Button Content="2" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="2"/>
-                                    <Button Content="4" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="4"/>
-                                    <Button Content="7" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="7"/>
-                                    <Button Content="12" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Margin="0,0,4,0" Click="QuickThickness_Click" Tag="12"/>
-                                    <Button Content="20" Style="{StaticResource ActionButtonStyle}" Padding="8,2" Click="QuickThickness_Click" Tag="20"/>
+                                    <Button Content="1" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Margin="0,0,3,0" Click="QuickThickness_Click" Tag="1"/>
+                                    <Button Content="2" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Margin="0,0,3,0" Click="QuickThickness_Click" Tag="2"/>
+                                    <Button Content="4" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Margin="0,0,3,0" Click="QuickThickness_Click" Tag="4"/>
+                                    <Button Content="7" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Margin="0,0,3,0" Click="QuickThickness_Click" Tag="7"/>
+                                    <Button Content="12" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Margin="0,0,3,0" Click="QuickThickness_Click" Tag="12"/>
+                                    <Button Content="20" Style="{StaticResource ActionButtonStyle}" Padding="7,2" Click="QuickThickness_Click" Tag="20"/>
                                 </StackPanel>
-                                <Slider x:Name="SldThickness" Minimum="1" Maximum="36" Value="3.5" ValueChanged="SldThickness_ValueChanged" Margin="0,0,0,8"/>
+                                <Slider x:Name="SldThickness" Minimum="0.5" Maximum="36" Value="1.0" ValueChanged="SldThickness_ValueChanged" Margin="0,0,0,8"/>
 
                                 <DockPanel Margin="0,2,0,2">
                                     <TextBlock x:Name="TxtOpacity" DockPanel.Dock="Right" Text="100%" FontSize="12"/>
@@ -188,56 +188,64 @@
                                 <Button Content="🗑 Xóa toàn bộ nét trên trang" Style="{StaticResource ActionButtonStyle}" Click="BtnClearPage_Click"/>
                             </StackPanel>
 
-                            <!-- 3. SELECT & OBJECT RESIZE PROPERTIES -->
+                            <!-- 3. CONTEXTUAL TYPE-SPECIFIC OBJECT INSPECTOR -->
                             <StackPanel x:Name="PropSelect" Visibility="Collapsed">
-                                <TextBlock x:Name="TxtSelInfo" Text="Chưa chọn đối tượng. Bấm ⬚ Chọn và chạm vào đối tượng để chỉnh thuộc tính." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Chiều rộng (px):" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelW|-5"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelW|5"/>
-                                            <TextBox x:Name="TxtSelWidth" Padding="4,3" Text="200" TextAlignment="Center"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Chiều cao (px):" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelH|-5"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelH|5"/>
-                                            <TextBox x:Name="TxtSelHeight" Padding="4,3" Text="150" TextAlignment="Center"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Vị trí X:" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelX|-5"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelX|5"/>
-                                            <TextBox x:Name="TxtSelPosX" Padding="4,3" Text="0" TextAlignment="Center"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Vị trí Y:" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelY|-5"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelY|5"/>
-                                            <TextBox x:Name="TxtSelPosY" Padding="4,3" Text="0" TextAlignment="Center"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
-                                <Button Content="📐 Áp dụng vị trí &amp; kích thước" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnApplySelectedSize_Click"/>
+                                <Button x:Name="BtnBackToActiveTool" Content="← Quay lại công cụ đang vẽ" Visibility="Collapsed"
+                                        Style="{StaticResource ActionButtonStyle}" Padding="8,4" Margin="0,0,0,6"
+                                        Background="#FFEFF6FF" Foreground="#FF1D4ED8" BorderBrush="#FFBFDBFE"
+                                        Click="BtnBackToActiveTool_Click"/>
+                                <TextBlock x:Name="TxtSelInfo" Text="Chưa chọn đối tượng. Bấm vào đối tượng để chỉnh thuộc tính riêng." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+                                <!-- Position & Generic Size (Width/Height hidden for Circle & Line which use Radius / Length+Angle) -->
+                                <StackPanel x:Name="SelBoxPositionAndSize" Visibility="Collapsed">
+                                    <Grid x:Name="SelBoxWH" Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Chiều rộng (px):" FontSize="11"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelW|-5"/>
+                                                <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelW|5"/>
+                                                <TextBox x:Name="TxtSelWidth" Padding="4,3" Text="200" TextAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Chiều cao (px):" FontSize="11"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelH|-5"/>
+                                                <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelH|5"/>
+                                                <TextBox x:Name="TxtSelHeight" Padding="4,3" Text="150" TextAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Vị trí X:" FontSize="11"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelX|-5"/>
+                                                <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelX|5"/>
+                                                <TextBox x:Name="TxtSelPosX" Padding="4,3" Text="0" TextAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Vị trí Y:" FontSize="11"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="SelY|-5"/>
+                                                <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="SelY|5"/>
+                                                <TextBox x:Name="TxtSelPosY" Padding="4,3" Text="0" TextAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Button Content="📐 Áp dụng vị trí &amp; kích thước" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" Click="BtnApplySelectedSize_Click"/>
+                                </StackPanel>
 
                                 <!-- Dynamic 3D Solid Geometry Inspector (Orbit Yaw/Pitch, Labels, Color, Thickness, Point Rename/Hide) -->
                                 <StackPanel x:Name="Sel3DProps" Visibility="Collapsed" Margin="0,0,0,8">
@@ -325,39 +333,197 @@
                                     <Button x:Name="BtnBakeSolid3D" Content="🔓 Tách rời từng cạnh (chỉnh độc lập)" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,2" Click="BtnBakeSolid3D_Click"/>
                                 </StackPanel>
 
-                                <!-- Dynamic Shape Inspector -->
+                                <!-- Dynamic Shape Inspector (Shows ONLY properties relevant to the selected ShapeKind!) -->
                                 <StackPanel x:Name="SelShapeProps" Visibility="Collapsed" Margin="0,0,0,8">
                                     <Separator Margin="0,2,0,6"/>
-                                    <TextBlock x:Name="TxtSelShapeLabel" Text="THUỘC TÍNH HÌNH HỌC" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
-                                    <TextBlock Text="Màu viền:" FontSize="11" Margin="0,0,0,3"/>
+                                    <TextBlock x:Name="TxtSelShapeLabel" Text="THUỘC TÍNH HÌNH HỌC" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,5"/>
+
+                                    <!-- 1) Circle-specific: Center O show/hide & rename, Show Radius, Radius R / Diameter D -->
+                                    <StackPanel x:Name="SelCircleProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <Grid Margin="0,0,0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Bán kính R (px):" FontSize="11"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="CircleR|-5"/>
+                                                    <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="CircleR|5"/>
+                                                    <TextBox x:Name="TxtSelCircleRadius" Padding="3,3" Text="80" TextAlignment="Center" LostFocus="SelCircleMetric_Commit"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Đường kính D:" FontSize="11"/>
+                                                <TextBox x:Name="TxtSelCircleDiameter" Padding="4,3" Text="160" TextAlignment="Center" IsReadOnly="True" Background="#FFF1F5F9"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox x:Name="ChkSelShowCenter" Grid.Column="0" Content="Hiện tâm" VerticalAlignment="Center" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                            <DockPanel Grid.Column="2">
+                                                <TextBlock Text="Tên tâm:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                <TextBox x:Name="TxtSelCenterLabel" Padding="4,2" Text="O" TextAlignment="Center" TextChanged="SelShapeProp_TextChanged"/>
+                                            </DockPanel>
+                                        </Grid>
+                                        <CheckBox x:Name="ChkSelCircleRadiusLine" Content="Hiện bán kính R nét đứt" Margin="0,0,0,4" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                    </StackPanel>
+
+                                    <!-- 2) Line / DashedLine / Arrow-specific: Length L, Line angle, Arrowhead -->
+                                    <StackPanel x:Name="SelLineProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <Grid Margin="0,0,0,5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Độ dài L (px):" FontSize="11"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="LineLen|-10"/>
+                                                    <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="LineLen|10"/>
+                                                    <TextBox x:Name="TxtSelLineLen" Padding="3,3" Text="180" TextAlignment="Center" LostFocus="SelLineMetric_Commit"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Góc nghiêng (°):" FontSize="11"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="LineDeg|-5"/>
+                                                    <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="LineDeg|5"/>
+                                                    <TextBox x:Name="TxtSelLineDeg" Padding="3,3" Text="0" TextAlignment="Center" LostFocus="SelLineMetric_Commit"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                        <StackPanel x:Name="SelArrowExtra" Visibility="Collapsed" Margin="0,0,0,4">
+                                            <DockPanel Margin="0,0,0,2">
+                                                <TextBlock x:Name="TxtSelArrowHeadVal" DockPanel.Dock="Right" Text="12 px" FontSize="11"/>
+                                                <TextBlock Text="Cỡ đầu mũi tên:" FontSize="11"/>
+                                            </DockPanel>
+                                            <Slider x:Name="SldSelArrowHead" Minimum="6" Maximum="32" Value="12" ValueChanged="SelShapeProp_Changed"/>
+                                            <CheckBox x:Name="ChkSelArrowBoth" Content="Mũi tên 2 đầu (↔)" Margin="0,3,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- 3) CircularArc-specific: StartAngle & SweepAngle -->
+                                    <StackPanel x:Name="SelArcProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Góc bắt đầu (°):" FontSize="11"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="ArcStart|-15"/>
+                                                    <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="ArcStart|15"/>
+                                                    <TextBox x:Name="TxtSelArcStart" Padding="3,3" Text="0" TextAlignment="Center" LostFocus="SelShapeProp_Changed"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Góc quét (°):" FontSize="11"/>
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="ArcSweep|-15"/>
+                                                    <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="ArcSweep|15"/>
+                                                    <TextBox x:Name="TxtSelArcSweep" Padding="3,3" Text="180" TextAlignment="Center" LostFocus="SelShapeProp_Changed"/>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- 4) Polygon-specific: Sides count -->
+                                    <StackPanel x:Name="SelPolygonProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <TextBlock Text="Số cạnh đa giác:" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,0" Click="StepBox_Click" Tag="PolySides|-1"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="3,0,0,0" Click="StepBox_Click" Tag="PolySides|1"/>
+                                            <TextBox x:Name="TxtSelPolySides" Padding="4,2" Text="6" TextAlignment="Center" LostFocus="SelShapeProp_Changed"/>
+                                        </DockPanel>
+                                    </StackPanel>
+
+                                    <!-- 5) Curve-specific: Bezier curvature -->
+                                    <StackPanel x:Name="SelCurveProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <DockPanel Margin="0,0,0,2">
+                                            <TextBlock x:Name="TxtSelCurveBulgeVal" DockPanel.Dock="Right" Text="-0.35" FontSize="11"/>
+                                            <TextBlock Text="Độ cong đường cong:" FontSize="11"/>
+                                        </DockPanel>
+                                        <Slider x:Name="SldSelCurveBulge" Minimum="-1.4" Maximum="1.4" Value="-0.35" ValueChanged="SelShapeProp_Changed"/>
+                                    </StackPanel>
+
+                                    <!-- 6) CoordinateAxis-specific: Grid, Numbers, Names, Unit Scale -->
+                                    <StackPanel x:Name="SelAxisProps" Visibility="Collapsed" Margin="0,0,0,6">
+                                        <CheckBox x:Name="ChkSelAxisNumbers" Content="Hiện số trên trục Oxy" Margin="0,0,0,3" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelAxisGrid" Content="Hiện lưới ô vuông Oxy" Margin="0,0,0,3" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelAxisNames" Content="Hiện chữ O, x, y trên trục" Margin="0,0,0,4" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        <DockPanel>
+                                            <TextBlock Text="Độ rộng 1 đơn vị (px):" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="AxisStep|-4"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="AxisStep|4"/>
+                                            <TextBox x:Name="TxtSelAxisStep" Padding="4,2" Text="32" TextAlignment="Center" LostFocus="SelShapeProp_Changed"/>
+                                        </DockPanel>
+                                    </StackPanel>
+
+                                    <!-- Common Relevant Styling (Stroke / Fill / Dash / Opacity / Rotation) -->
+                                    <TextBlock Text="Màu viền / nét:" FontSize="11" Margin="0,0,0,3"/>
                                     <WrapPanel x:Name="SelShapeStrokeColors" Margin="0,0,0,5"/>
-                                    <TextBlock Text="Màu tô nền:" FontSize="11" Margin="0,0,0,3"/>
-                                    <WrapPanel x:Name="SelShapeFillColors" Margin="0,0,0,5"/>
-                                    <TextBlock Text="Độ dày viền:" FontSize="11"/>
+                                    <StackPanel x:Name="SelShapeFillRow">
+                                        <TextBlock Text="Màu tô nền:" FontSize="11" Margin="0,0,0,3"/>
+                                        <WrapPanel x:Name="SelShapeFillColors" Margin="0,0,0,5"/>
+                                    </StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Kiểu nét vẽ:" FontSize="11"/>
+                                            <ComboBox x:Name="CmbSelShapeDashStyle" SelectedIndex="0" SelectionChanged="SelShapeProp_Changed">
+                                                <ComboBoxItem Content="Nét liền" Tag="Solid"/>
+                                                <ComboBoxItem Content="Nét đứt (- -)" Tag="Dash"/>
+                                                <ComboBoxItem Content="Chấm (· ·)" Tag="Dot"/>
+                                                <ComboBoxItem Content="Gạch-chấm (-·)" Tag="DashDot"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <DockPanel>
+                                                <TextBlock x:Name="TxtSelShapeOpacityVal" DockPanel.Dock="Right" Text="100%" FontSize="10.5"/>
+                                                <TextBlock Text="Độ đậm:" FontSize="11"/>
+                                            </DockPanel>
+                                            <Slider x:Name="SldSelShapeOpacity" Minimum="0.1" Maximum="1.0" Value="1.0" ValueChanged="SelShapeProp_Changed"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="Độ dày nét:" FontSize="11"/>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="ShapeThick|-0.5"/>
                                         <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="ShapeThick|0.5"/>
-                                        <Slider x:Name="SldSelShapeThickness" Minimum="1" Maximum="16" Value="3" ValueChanged="SelShapeProp_Changed"/>
+                                        <Slider x:Name="SldSelShapeThickness" Minimum="0.5" Maximum="16" Value="2.0" ValueChanged="SelShapeProp_Changed"/>
                                     </DockPanel>
-                                    <DockPanel Margin="0,4,0,1">
-                                        <TextBlock x:Name="TxtSelShapeAngleVal" DockPanel.Dock="Right" Text="0°" Width="42" TextAlignment="Right" FontSize="11"/>
-                                        <TextBlock Text="Góc xoay / nghiêng (°):" FontSize="11"/>
-                                    </DockPanel>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="ShapeAngle|-1"/>
-                                        <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="ShapeAngle|1"/>
-                                        <Slider x:Name="SldSelShapeAngle" Minimum="-180" Maximum="180" Value="0" ValueChanged="SelShapeProp_Changed"/>
-                                    </DockPanel>
-                                    <WrapPanel Margin="0,4,0,4">
-                                        <Button Content="0°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="0"/>
-                                        <Button Content="30°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="30"/>
-                                        <Button Content="45°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="45"/>
-                                        <Button Content="60°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="60"/>
-                                        <Button Content="90°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="90"/>
-                                        <Button Content="180°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="180"/>
-                                    </WrapPanel>
-                                    <CheckBox x:Name="ChkSelShapeDashed" Content="Đường nét đứt" Margin="0,2,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
-                                    <CheckBox x:Name="ChkSelAxisNumbers" Content="Hiện số trên trục Oxy" Visibility="Collapsed" Margin="0,2,0,0" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                    <StackPanel x:Name="SelShapeRotationRow" Margin="0,4,0,0">
+                                        <DockPanel Margin="0,0,0,1">
+                                            <TextBlock x:Name="TxtSelShapeAngleVal" DockPanel.Dock="Right" Text="0°" Width="42" TextAlignment="Right" FontSize="11"/>
+                                            <TextBlock Text="Góc xoay (°):" FontSize="11"/>
+                                        </DockPanel>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="ShapeAngle|-1"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="ShapeAngle|1"/>
+                                            <Slider x:Name="SldSelShapeAngle" Minimum="-180" Maximum="180" Value="0" ValueChanged="SelShapeProp_Changed"/>
+                                        </DockPanel>
+                                        <WrapPanel Margin="0,4,0,2">
+                                            <Button Content="0°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="0"/>
+                                            <Button Content="30°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="30"/>
+                                            <Button Content="45°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="45"/>
+                                            <Button Content="60°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="60"/>
+                                            <Button Content="90°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="90"/>
+                                            <Button Content="180°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="180"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkSelShapeDashed" Visibility="Collapsed"/>
                                 </StackPanel>
 
                                 <!-- Dynamic Text Inspector -->
@@ -376,7 +542,11 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="Cỡ chữ:" FontSize="11"/>
-                                            <TextBox x:Name="TxtSelTextSize" Padding="5,3" Text="24" LostFocus="SelTextProp_Changed"/>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="TextSize|-2"/>
+                                                <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="TextSize|2"/>
+                                                <TextBox x:Name="TxtSelTextSize" Padding="4,3" Text="24" TextAlignment="Center" LostFocus="SelTextProp_Changed"/>
+                                            </DockPanel>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
                                             <TextBlock Text="Căn lề:" FontSize="11"/>
@@ -393,7 +563,9 @@
                                         <CheckBox x:Name="ChkSelTextUnderline" Content="Gạch chân" Checked="SelTextProp_Changed" Unchecked="SelTextProp_Changed"/>
                                     </StackPanel>
                                     <TextBlock Text="Màu chữ:" FontSize="11" Margin="0,0,0,3"/>
-                                    <WrapPanel x:Name="SelTextColors"/>
+                                    <WrapPanel x:Name="SelTextColors" Margin="0,0,0,5"/>
+                                    <TextBlock Text="Màu nền hộp văn bản:" FontSize="11" Margin="0,0,0,3"/>
+                                    <WrapPanel x:Name="SelTextBgColors"/>
                                 </StackPanel>
 
                                 <!-- Dynamic Ink Stroke Inspector -->
@@ -412,24 +584,44 @@
                                     <DockPanel>
                                         <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="StrokeThick|-0.5"/>
                                         <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="StrokeThick|0.5"/>
-                                        <Slider x:Name="SldSelStrokeThickness" Minimum="1" Maximum="24" Value="3.5" ValueChanged="SelStrokeProp_Changed"/>
+                                        <Slider x:Name="SldSelStrokeThickness" Minimum="0.5" Maximum="24" Value="1.0" ValueChanged="SelStrokeProp_Changed"/>
                                     </DockPanel>
                                     <TextBlock Text="Độ đậm / trong suốt:" FontSize="11" Margin="0,4,0,0"/>
                                     <Slider x:Name="SldSelStrokeOpacity" Minimum="0.15" Maximum="1.0" Value="1.0" ValueChanged="SelStrokeProp_Changed"/>
                                 </StackPanel>
 
-                                <!-- Dynamic Math / Image Inspector -->
+                                <!-- Dynamic Math / Image / PDF / Mask Inspector -->
                                 <StackPanel x:Name="SelMathMediaProps" Visibility="Collapsed" Margin="0,0,0,8">
                                     <Separator Margin="0,2,0,6"/>
                                     <TextBlock x:Name="TxtSelMathMediaLabel" Text="CÔNG THỨC / TÀI LIỆU" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
                                     <StackPanel x:Name="SelMathEditRow" Visibility="Collapsed">
                                         <TextBlock Text="Mã LaTeX:" FontSize="11"/>
                                         <TextBox x:Name="TxtSelLatex" Padding="5,3" FontFamily="Consolas" Margin="0,0,0,4" TextChanged="SelMathLatex_TextChanged"/>
+                                        <TextBlock Text="Cỡ chữ công thức:" FontSize="11"/>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,2,0" Click="StepBox_Click" Tag="MathSize|-2"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="2,0,0,0" Click="StepBox_Click" Tag="MathSize|2"/>
+                                            <TextBox x:Name="TxtSelMathSize" Padding="4,2" Text="30" TextAlignment="Center" LostFocus="SelMathProp_Changed"/>
+                                        </DockPanel>
                                     </StackPanel>
                                     <StackPanel x:Name="SelImageOpacityRow" Visibility="Collapsed">
                                         <TextBlock Text="Độ mờ hình ảnh:" FontSize="11"/>
                                         <Slider x:Name="SldSelMediaOpacity" Minimum="0.1" Maximum="1.0" Value="1.0" ValueChanged="SelMediaOpacity_Changed"/>
                                     </StackPanel>
+                                    <StackPanel x:Name="SelMaskRow" Visibility="Collapsed">
+                                        <TextBlock Text="Nhãn rèm che:" FontSize="11"/>
+                                        <TextBox x:Name="TxtSelMaskLabel" Padding="4,3" Margin="0,0,0,4" TextChanged="SelMaskProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelMaskRevealed" Content="Đã lật mở đáp án" Checked="SelMaskProp_Changed" Unchecked="SelMaskProp_Changed"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- Element Z-Order & Lock -->
+                                <StackPanel x:Name="SelOrderLockRow" Visibility="Collapsed" Margin="0,0,0,6">
+                                    <WrapPanel Margin="0,2,0,4">
+                                        <Button Content="⬆ Lên trên" Style="{StaticResource ActionButtonStyle}" Padding="7,3" Margin="0,0,4,0" Click="BtnBringForward_Click"/>
+                                        <Button Content="⬇ Xuống dưới" Style="{StaticResource ActionButtonStyle}" Padding="7,3" Margin="0,0,4,0" Click="BtnSendBackward_Click"/>
+                                        <CheckBox x:Name="ChkSelLocked" Content="🔒 Khóa vị trí" VerticalAlignment="Center" Checked="ChkSelLocked_Changed" Unchecked="ChkSelLocked_Changed"/>
+                                    </WrapPanel>
                                 </StackPanel>
 
                                 <Separator Margin="0,2,0,6"/>
@@ -602,15 +794,48 @@
                                 <Slider x:Name="SldInstrumentSize" Minimum="60" Maximum="600" Value="240" ValueChanged="SldInstrumentSize_ValueChanged"/>
                             </StackPanel>
 
-                            <!-- 5. FUNCTION GRAPH PROPERTIES (Full BHT Draw Graphing Suite) -->
+                            <!-- 5. FUNCTION GRAPH PROPERTIES (Complete Draw & Live Adjustment Suite) -->
                             <StackPanel x:Name="PropGraph" Visibility="Collapsed">
-                                <TextBlock Text="Hàm số 1 y₁ = f(x):" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TxtGraphExpr" Padding="6,3" FontFamily="Consolas" FontSize="13" Text="y = x^2" Margin="0,0,0,4"/>
+                                <TextBlock Text="Hàm số 1 y₁ = f(x) + Màu:" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                                <DockPanel Margin="0,0,0,4">
+                                    <ComboBox x:Name="CmbGraphCol1" DockPanel.Dock="Right" Width="76" Margin="4,0,0,0" SelectedIndex="0">
+                                        <ComboBoxItem Content="Xanh" Tag="#FF1D4ED8"/>
+                                        <ComboBoxItem Content="Đỏ" Tag="#FFDC2626"/>
+                                        <ComboBoxItem Content="Xanh lá" Tag="#FF059669"/>
+                                        <ComboBoxItem Content="Tím" Tag="#FF7C3AED"/>
+                                        <ComboBoxItem Content="Đen" Tag="#FF111827"/>
+                                        <ComboBoxItem Content="Cam" Tag="#FFEA580C"/>
+                                    </ComboBox>
+                                    <TextBox x:Name="TxtGraphExpr" Padding="6,3" FontFamily="Consolas" FontSize="13" Text="y = x^2"/>
+                                </DockPanel>
+
                                 <TextBlock Text="Hàm số 2 y₂ = g(x) (tùy chọn):" FontSize="11" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TxtGraphExpr2" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text="" Margin="0,0,0,4" ToolTip="Để trống nếu chỉ vẽ 1 hàm số"/>
+                                <DockPanel Margin="0,0,0,4">
+                                    <ComboBox x:Name="CmbGraphCol2" DockPanel.Dock="Right" Width="76" Margin="4,0,0,0" SelectedIndex="1">
+                                        <ComboBoxItem Content="Xanh" Tag="#FF1D4ED8"/>
+                                        <ComboBoxItem Content="Đỏ" Tag="#FFDC2626"/>
+                                        <ComboBoxItem Content="Xanh lá" Tag="#FF059669"/>
+                                        <ComboBoxItem Content="Tím" Tag="#FF7C3AED"/>
+                                        <ComboBoxItem Content="Đen" Tag="#FF111827"/>
+                                        <ComboBoxItem Content="Cam" Tag="#FFEA580C"/>
+                                    </ComboBox>
+                                    <TextBox x:Name="TxtGraphExpr2" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text=""/>
+                                </DockPanel>
+
                                 <TextBlock Text="Hàm số 3 y₃ = h(x) (tùy chọn):" FontSize="11" Margin="0,0,0,2"/>
-                                <TextBox x:Name="TxtGraphExpr3" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text="" Margin="0,0,0,5" ToolTip="Vẽ tối đa 3 hàm trên cùng trục Oxy"/>
-                                <WrapPanel Margin="0,0,0,6">
+                                <DockPanel Margin="0,0,0,5">
+                                    <ComboBox x:Name="CmbGraphCol3" DockPanel.Dock="Right" Width="76" Margin="4,0,0,0" SelectedIndex="2">
+                                        <ComboBoxItem Content="Xanh" Tag="#FF1D4ED8"/>
+                                        <ComboBoxItem Content="Đỏ" Tag="#FFDC2626"/>
+                                        <ComboBoxItem Content="Xanh lá" Tag="#FF059669"/>
+                                        <ComboBoxItem Content="Tím" Tag="#FF7C3AED"/>
+                                        <ComboBoxItem Content="Đen" Tag="#FF111827"/>
+                                        <ComboBoxItem Content="Cam" Tag="#FFEA580C"/>
+                                    </ComboBox>
+                                    <TextBox x:Name="TxtGraphExpr3" Padding="6,3" FontFamily="Consolas" FontSize="12.5" Text=""/>
+                                </DockPanel>
+
+                                <WrapPanel Margin="0,0,0,5">
                                     <Button Content="y = 2x + 1" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2x + 1"/>
                                     <Button Content="y = x^2" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^2"/>
                                     <Button Content="y = -0.5x^2 + 3" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = -0.5x^2 + 3"/>
@@ -620,7 +845,8 @@
                                     <Button Content="y = x^3 - 3x" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^3 - 3x"/>
                                     <Button Content="y = abs(x)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = abs(x)"/>
                                 </WrapPanel>
-                                <Grid Margin="0,0,0,5">
+
+                                <Grid Margin="0,0,0,4">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="6"/>
@@ -631,7 +857,7 @@
                                         <DockPanel>
                                             <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphW|-20"/>
                                             <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphW|20"/>
-                                            <TextBox x:Name="TxtGraphW" Padding="4,3" Text="460" TextAlignment="Center"/>
+                                            <TextBox x:Name="TxtGraphW" Padding="4,2" Text="460" TextAlignment="Center"/>
                                         </DockPanel>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
@@ -639,28 +865,66 @@
                                         <DockPanel>
                                             <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphH|-20"/>
                                             <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphH|20"/>
-                                            <TextBox x:Name="TxtGraphH" Padding="4,3" Text="380" TextAlignment="Center"/>
+                                            <TextBox x:Name="TxtGraphH" Padding="4,2" Text="380" TextAlignment="Center"/>
                                         </DockPanel>
                                     </StackPanel>
                                 </Grid>
-                                <DockPanel Margin="0,0,0,6">
-                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="|x| ≤ " FontSize="11" VerticalAlignment="Center"/>
-                                        <TextBox x:Name="TxtGraphXRange" Width="34" Padding="3,2" Text="6" TextAlignment="Center"/>
+
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="x min:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphXMin" Padding="3,2" Text="-6" TextAlignment="Center"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="ChkGraphGridLines" Content="Lưới ô" IsChecked="True" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Số trục" IsChecked="True" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="x max:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphXMax" Padding="3,2" Text="6" TextAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="px / đv:" FontSize="10.5"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="4,1" Click="StepBox_Click" Tag="GraphPx|-4"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="4,1" Click="StepBox_Click" Tag="GraphPx|4"/>
+                                            <TextBox x:Name="TxtGraphPxPerUnit" Padding="2,2" Text="32" TextAlignment="Center"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Grid>
+
+                                <DockPanel Margin="0,0,0,4">
+                                    <CheckBox x:Name="ChkGraphGridLines" Content="Lưới ô" IsChecked="True" Margin="0,0,8,0"/>
+                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Số trục" IsChecked="True" Margin="0,0,8,0"/>
+                                    <CheckBox x:Name="ChkGraphAxisNames" Content="O,x,y" IsChecked="True"/>
                                 </DockPanel>
-                                <WrapPanel Margin="0,0,0,6">
-                                    <Button Content="📈 Vẽ đồ thị" Style="{StaticResource ActionButtonStyle}" Padding="9,6" Margin="0,0,4,4" FontWeight="SemiBold" Click="BtnPlotGraph_Click"/>
-                                    <Button Content="┼ Chèn lưới Oxy trắng" Style="{StaticResource ActionButtonStyle}" Padding="8,6" Margin="0,0,4,4" Click="BtnInsertBlankGrid_Click"/>
+
+                                <DockPanel Margin="0,0,0,5">
+                                    <CheckBox x:Name="ChkGraphDashed" DockPanel.Dock="Right" Content="Nét đứt" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    <TextBlock Text="Dày:" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="TxtGraphThickVal" DockPanel.Dock="Right" Text="2.5" FontSize="11" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                    <Slider x:Name="SldGraphThickness" Minimum="1" Maximum="8" Value="2.5" VerticalAlignment="Center" ValueChanged="SldGraphThickness_ValueChanged"/>
+                                </DockPanel>
+
+                                <WrapPanel Margin="0,0,0,5">
+                                    <Button Content="📈 Vẽ đồ thị" Style="{StaticResource ActionButtonStyle}" Padding="8,5" Margin="0,0,4,4" FontWeight="SemiBold" Click="BtnPlotGraph_Click"/>
+                                    <Button x:Name="BtnUpdateLastGraph" Content="🔄 Cập nhật đồ thị vừa vẽ" Style="{StaticResource ActionButtonStyle}" Padding="7,5" Margin="0,0,4,4" ToolTip="Áp dụng thay đổi hàm, khoảng x, lưới, độ dày, màu lên ngay đồ thị vừa vẽ" Click="BtnUpdateLastGraph_Click"/>
+                                    <Button Content="┼ Lưới Oxy trắng" Style="{StaticResource ActionButtonStyle}" Padding="7,5" Margin="0,0,4,4" Click="BtnInsertBlankGrid_Click"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,0,0,5">
+                                    <Button Content="🔍+ Phóng trục" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,3" FontSize="11" Click="BtnGraphZoomIn_Click"/>
+                                    <Button Content="🔍− Thu trục" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,3" FontSize="11" Click="BtnGraphZoomOut_Click"/>
+                                    <Button Content="⤢ Mở rộng khung" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,3" FontSize="11" Click="BtnGraphExpandFrame_Click"/>
                                 </WrapPanel>
 
                                 <Separator Margin="0,2,0,5"/>
-                                <TextBlock Text="CÔNG CỤ PHÂN TÍCH &amp; CHÚ THÍCH ĐỒ THỊ:" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
-                                <Grid Margin="0,0,0,5">
+                                <TextBlock Text="PHÂN TÍCH &amp; CHÚ THÍCH TRÊN ĐỒ THỊ:" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4"/>
+                                <Grid Margin="0,0,0,4">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="42"/>
+                                        <ColumnDefinition Width="40"/>
                                         <ColumnDefinition Width="4"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="4"/>
@@ -671,23 +935,48 @@
                                         <TextBox x:Name="TxtGraphPtLabel" Padding="3,2" Text="M" TextAlignment="Center"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="x₀ / a:" FontSize="10.5"/>
+                                        <TextBlock Text="x₀:" FontSize="10.5"/>
                                         <TextBox x:Name="TxtGraphPtX" Padding="3,2" Text="1" TextAlignment="Center"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="4">
-                                        <TextBlock Text="y₀ / b:" FontSize="10.5"/>
+                                        <TextBlock Text="y₀:" FontSize="10.5"/>
                                         <TextBox x:Name="TxtGraphPtY" Padding="3,2" Text="2" TextAlignment="Center"/>
                                     </StackPanel>
                                 </Grid>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="4"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Từ a:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphParamA" Padding="3,2" Text="0" TextAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Đến b:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphParamB" Padding="3,2" Text="2" TextAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Bước bảng:" FontSize="10.5"/>
+                                        <TextBox x:Name="TxtGraphTableStep" Padding="3,2" Text="1" TextAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
                                 <WrapPanel>
-                                    <Button Content="📍 Điểm (x₀; y₀)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotGraphPoint_Click"/>
-                                    <Button Content="📊 Bảng giá trị" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnInsertGraphTable_Click"/>
-                                    <Button Content="╱ Tiếp tuyến tại x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotTangent_Click"/>
-                                    <Button Content="⋯ Tiệm cận x=x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotAsymptoteV_Click"/>
-                                    <Button Content="⋯ Tiệm cận y=y₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotAsymptoteH_Click"/>
-                                    <Button Content="✦ Giao điểm y₁∩y₂" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotIntersections_Click"/>
-                                    <Button Content="⛰ Cực trị (CĐ/CT)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotExtrema_Click"/>
-                                    <Button Content="▓ Tô tích phân [a;b]" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11.5" Click="BtnPlotShadedArea_Click"/>
+                                    <Button Content="📍 Điểm (x₀;y₀)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotGraphPoint_Click"/>
+                                    <Button Content="📌 (x₀; f(x₀))" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotCurvePoint_Click" ToolTip="Tự tính y₀ = f(x₀) và đánh dấu lên đồ thị"/>
+                                    <Button Content="📊 Bảng giá trị" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnInsertGraphTable_Click"/>
+                                    <Button Content="╱ Tiếp tuyến x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotTangent_Click"/>
+                                    <Button Content="⋯ Tiệm cận x=x₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotAsymptoteV_Click"/>
+                                    <Button Content="⋯ Tiệm cận y=y₀" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotAsymptoteH_Click"/>
+                                    <Button Content="⊕ Nghiệm Ox" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotRoots_Click"/>
+                                    <Button Content="⊕ Giao Oy" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotYIntercept_Click"/>
+                                    <Button Content="✦ Giao y₁∩y₂" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotIntersections_Click"/>
+                                    <Button Content="⛰ Cực trị" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotExtrema_Click"/>
+                                    <Button Content="▓ Tích phân [a;b]" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotShadedArea_Click"/>
+                                    <Button Content="─ Nối (x₀;y₀)-(a;b)" Style="{StaticResource ActionButtonStyle}" Padding="6,4" Margin="0,0,4,4" FontSize="11" Click="BtnPlotGraphSegment_Click"/>
                                 </WrapPanel>
                             </StackPanel>
 

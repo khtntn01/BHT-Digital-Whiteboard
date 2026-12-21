@@ -57,7 +57,7 @@ public sealed class WhiteboardInkSurface : FrameworkElement
     public ActiveTool CurrentTool { get; set; } = ActiveTool.Pen;
     public PenType CurrentPenType { get; set; } = PenType.Regular;
     public string CurrentColorHex { get; set; } = "#FF111827";
-    public double CurrentThickness { get; set; } = 3.5;
+    public double CurrentThickness { get; set; } = 1.0;
     public double CurrentOpacity { get; set; } = 1.0;
     public bool UsePressure { get; set; } = true;
     public bool UseTilt { get; set; } = true;

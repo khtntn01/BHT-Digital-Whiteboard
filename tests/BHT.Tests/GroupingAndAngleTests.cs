@@ -83,8 +83,9 @@ public class GroupingAndAngleTests
     public void FunctionGraphBuilder_FullBhtDrawSuite_BuildsGridTangentAsymptoteIntersectionsExtremaAndArea()
     {
         var grid = BHT.AI.Recognition.FunctionGraphBuilder.BuildCoordinateGridElements(0, 0, 460, 380, true, true);
-        Assert.Contains(grid, e => e is ShapeElement s && s.ShapeKind == ShapeKind.CoordinateAxis);
-        Assert.True(grid.Count > 5);
+        var axis = Assert.Single(grid.OfType<ShapeElement>(), s => s.ShapeKind == ShapeKind.CoordinateAxis);
+        Assert.True(axis.ShowGridNumbers);
+        Assert.True(axis.ShowGridLines);
 
         var tangent = BHT.AI.Recognition.FunctionGraphBuilder.BuildTangentLineElements("y = x^2", 1, 0, 0, 460, 380, 6);
         Assert.Contains(tangent, e => e is TextElement t && t.Text.StartsWith("y = 2x"));
@@ -106,5 +107,60 @@ public class GroupingAndAngleTests
         // Area under y = x^2 from 0 to 2 ~ 8/3 = 2.67
         var area = BHT.AI.Recognition.FunctionGraphBuilder.BuildShadedAreaElements("y = x^2", 0, 2, 0, 0, 460, 380);
         Assert.Contains(area, e => e is TextElement t && t.Text.Contains("S ≈ 2"));
+
+        // Curve point auto-eval f(2)=4, Ox roots of x^2-1 at ±1, Oy intercept
+        var curvePt = BHT.AI.Recognition.FunctionGraphBuilder.BuildCurvePointMarker("y = x^2", 2, 0, 0, 460, 380, "M");
+        Assert.Contains(curvePt, e => e is TextElement t && t.Text.StartsWith("M(2; 4)"));
+
+        var roots = BHT.AI.Recognition.FunctionGraphBuilder.BuildRootsElements("y = x^2 - 1", 0, 0, 460, 380, 6);
+        Assert.Contains(roots, e => e is TextElement t && t.Text.StartsWith("N1(-1"));
+        Assert.Contains(roots, e => e is TextElement t && t.Text.StartsWith("N2(1"));
+
+        var yInt = BHT.AI.Recognition.FunctionGraphBuilder.BuildYInterceptElements("y = 2x + 3", 0, 0, 460, 380);
+        Assert.Contains(yInt, e => e is TextElement t && t.Text.StartsWith("Oy(0; 3)"));
+    }
+
+    [Fact]
+    public async Task DefaultsAndStrictAiDrawing_MeetRequirements()
+    {
+        // 1. Default pen thickness is 1.0 px
+        var stroke = new StrokeData();
+        Assert.Equal(1.0, stroke.Thickness, 4);
+        var settings = new BHT.Settings.AppSettings();
+        Assert.Equal(1.0, settings.FavoritePens[0].Thickness, 4);
+
+        // 2. Circle supports ShowCenter, CenterLabel, ShowRadius and renders cleanly
+        var circle = new ShapeElement
+        {
+            ShapeKind = ShapeKind.Circle,
+            X = 50, Y = 50, Width = 120, Height = 120,
+            ShowCenter = true, CenterLabel = "I", ShowRadius = true,
+            LineDashPattern = "DashDot"
+        };
+        var cloned = Assert.IsType<ShapeElement>(circle.Clone());
+        Assert.True(cloned.ShowCenter);
+        Assert.Equal("I", cloned.CenterLabel);
+        Assert.True(cloned.ShowRadius);
+        Assert.Equal("DashDot", cloned.LineDashPattern);
+
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            ShapeRenderer.RenderShape(dc, cloned);
+
+        // 3. Strict AI drawing: triangle MNP without altitude does NOT invent "H" or dashed altitude
+        var ai = new BHT.AI.Recognition.TeachingAssistantService();
+        var doc = new BoardDocument();
+        var triOnly = await ai.AskAiAndDrawAsync("Cho tam giác MNP vuông tại M", doc, 100, 100);
+        var labels = triOnly.DrawnElements.OfType<TextElement>().Select(t => t.Text).ToList();
+        Assert.Contains("M", labels);
+        Assert.Contains("N", labels);
+        Assert.Contains("P", labels);
+        Assert.DoesNotContain("H", labels);
+        Assert.DoesNotContain("A", labels);
+
+        // Strict AI drawing: parallelogram ABCD without diagonals/center does NOT invent O or dashed AC/BD
+        var paraOnly = await ai.AskAiAndDrawAsync("Cho hình bình hành ABCD", doc, 100, 100);
+        Assert.DoesNotContain(paraOnly.DrawnElements.OfType<TextElement>(), t => t.Text == "O");
+        Assert.DoesNotContain(paraOnly.DrawnElements.OfType<ShapeElement>(), s => s.IsDashed);
     }
 }

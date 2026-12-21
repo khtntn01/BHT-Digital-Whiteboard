@@ -182,13 +182,20 @@ public static class FunctionGraphBuilder
         double height = 380,
         double xRange = 6.0,
         double curveThickness = 3.2,
-        bool showNumbers = true)
+        bool showNumbers = true,
+        bool showGridLines = false,
+        bool showAxisNames = true,
+        double pxPerUnit = DefaultPxPerUnit,
+        bool isDashed = false,
+        double? xMinCustom = null,
+        double? xMaxCustom = null)
     {
         var elements = new List<BoardElement>();
         double w = Math.Max(220, width);
         double h = Math.Max(180, height);
         double ox = worldX + w * 0.5;
         double oy = worldY + h * 0.5;
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
 
         elements.Add(new ShapeElement
         {
@@ -199,18 +206,24 @@ public static class FunctionGraphBuilder
             Height = h,
             StrokeColorHex = "#FF1E293B",
             StrokeThickness = 2.2,
-            ShowGridNumbers = showNumbers
+            ShowGridNumbers = showNumbers,
+            ShowGridLines = showGridLines,
+            ShowAxisNames = showAxisNames,
+            AxisPixelsPerUnit = step
         });
 
-        double maxUnitsX = Math.Min(xRange, (w * 0.5 - 16) / DefaultPxPerUnit);
-        double maxUnitsY = (h * 0.5 - 16) / DefaultPxPerUnit;
+        double viewHalfX = (w * 0.5 - 16) / step;
+        double minU = xMinCustom.HasValue ? Math.Max(-viewHalfX, xMinCustom.Value) : -Math.Min(xRange, viewHalfX);
+        double maxU = xMaxCustom.HasValue ? Math.Min(viewHalfX, xMaxCustom.Value) : Math.Min(xRange, viewHalfX);
+        if (minU >= maxU) { minU = -viewHalfX; maxU = viewHalfX; }
+        double maxUnitsY = (h * 0.5 - 16) / step;
 
         for (int idx = 0; idx < functions.Count; idx++)
         {
             var (expr, col) = functions[idx];
             if (string.IsNullOrWhiteSpace(expr)) continue;
 
-            SampleAndPlotCurve(elements, expr, ox, oy, h, maxUnitsX, maxUnitsY, col, curveThickness);
+            SampleAndPlotCurve(elements, expr, ox, oy, h, minU, maxU, maxUnitsY, col, curveThickness, step, isDashed);
 
             string displayEq = expr.Contains('=') ? expr.Trim() : $"y = {expr.Trim()}";
             elements.Add(new TextElement
@@ -239,13 +252,15 @@ public static class FunctionGraphBuilder
         double mathX,
         double mathY,
         string label = "M",
-        string colorHex = "#FF7C3AED")
+        string colorHex = "#FF7C3AED",
+        double pxPerUnit = DefaultPxPerUnit)
     {
         var list = new List<BoardElement>();
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
         double ox = axisX + axisW * 0.5;
         double oy = axisY + axisH * 0.5;
-        double px = ox + mathX * DefaultPxPerUnit;
-        double py = oy - mathY * DefaultPxPerUnit;
+        double px = ox + mathX * step;
+        double py = oy - mathY * step;
 
         // Dashed projections onto Ox and Oy
         if (Math.Abs(mathY) > 1e-3)
@@ -254,7 +269,7 @@ public static class FunctionGraphBuilder
             {
                 ShapeKind = ShapeKind.DashedLine,
                 IsDashed = true,
-                X = Math.Min(px, px),
+                X = px,
                 Y = Math.Min(py, oy),
                 Width = 2,
                 Height = Math.Max(2, Math.Abs(oy - py)),
@@ -270,7 +285,7 @@ public static class FunctionGraphBuilder
                 ShapeKind = ShapeKind.DashedLine,
                 IsDashed = true,
                 X = Math.Min(px, ox),
-                Y = Math.Min(py, py),
+                Y = py,
                 Width = Math.Max(2, Math.Abs(ox - px)),
                 Height = 2,
                 ControlPoints = { new InkPoint(px, py), new InkPoint(ox, py) },
@@ -310,6 +325,58 @@ public static class FunctionGraphBuilder
         return list;
     }
 
+    public static List<BoardElement> BuildCurvePointMarker(
+        string expr, double mathX, double axisX, double axisY, double axisW, double axisH,
+        string label = "M", string colorHex = "#FF7C3AED", double pxPerUnit = DefaultPxPerUnit)
+    {
+        if (!MathExpressionEvaluator.TryEvaluate(expr, mathX, out double mathY))
+            return new List<BoardElement>();
+        return BuildPointMarker(axisX, axisY, axisW, axisH, mathX, mathY, label, colorHex, pxPerUnit);
+    }
+
+    public static List<BoardElement> BuildRootsElements(
+        string expr, double axisX, double axisY, double axisW, double axisH,
+        double xRange = 6.0, string colorHex = "#FF0891B2", double pxPerUnit = DefaultPxPerUnit)
+    {
+        return BuildIntersectionPointsElements(expr, "0", axisX, axisY, axisW, axisH, xRange, colorHex, pxPerUnit, labelPrefix: "N");
+    }
+
+    public static List<BoardElement> BuildYInterceptElements(
+        string expr, double axisX, double axisY, double axisW, double axisH,
+        string colorHex = "#FF0891B2", double pxPerUnit = DefaultPxPerUnit)
+    {
+        if (!MathExpressionEvaluator.TryEvaluate(expr, 0, out double y0))
+            return new List<BoardElement>();
+        return BuildPointMarker(axisX, axisY, axisW, axisH, 0, y0, "Oy", colorHex, pxPerUnit);
+    }
+
+    public static List<BoardElement> BuildSegmentBetweenPointsElements(
+        double x1, double y1, double x2, double y2,
+        double axisX, double axisY, double axisW, double axisH,
+        string colorHex = "#FF1E40AF", bool isDashed = false, double pxPerUnit = DefaultPxPerUnit)
+    {
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
+        double ox = axisX + axisW * 0.5;
+        double oy = axisY + axisH * 0.5;
+        double sx1 = ox + x1 * step, sy1 = oy - y1 * step;
+        double sx2 = ox + x2 * step, sy2 = oy - y2 * step;
+        return new List<BoardElement>
+        {
+            new ShapeElement
+            {
+                ShapeKind = isDashed ? ShapeKind.DashedLine : ShapeKind.Line,
+                IsDashed = isDashed,
+                X = Math.Min(sx1, sx2),
+                Y = Math.Min(sy1, sy2),
+                Width = Math.Max(2, Math.Abs(sx2 - sx1)),
+                Height = Math.Max(2, Math.Abs(sy2 - sy1)),
+                ControlPoints = { new(sx1, sy1), new(sx2, sy2) },
+                StrokeColorHex = colorHex,
+                StrokeThickness = 2.4
+            }
+        };
+    }
+
     public static List<BoardElement> BuildValueTableElements(
         string functionExpression,
         double startX,
@@ -344,57 +411,29 @@ public static class FunctionGraphBuilder
 
     public static List<BoardElement> BuildCoordinateGridElements(
         double axisX, double axisY, double width = 460, double height = 380,
-        bool showNumbers = true, bool showGridLines = true)
+        bool showNumbers = true, bool showGridLines = true, double pxPerUnit = DefaultPxPerUnit, bool showAxisNames = true)
     {
-        var list = new List<BoardElement>();
         double w = Math.Max(220, width);
         double h = Math.Max(180, height);
-        double ox = axisX + w * 0.5;
-        double oy = axisY + h * 0.5;
-
-        if (showGridLines)
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
+        return new List<BoardElement>
         {
-            int nx = (int)Math.Floor((w * 0.5 - 10) / DefaultPxPerUnit);
-            for (int i = -nx; i <= nx; i++)
+            new ShapeElement
             {
-                if (i == 0) continue;
-                double gx = ox + i * DefaultPxPerUnit;
-                list.Add(new ShapeElement
-                {
-                    ShapeKind = ShapeKind.Line,
-                    X = gx, Y = axisY + 8, Width = 1, Height = h - 16,
-                    ControlPoints = { new(gx, axisY + 8), new(gx, axisY + h - 8) },
-                    StrokeColorHex = "#3364748B", StrokeThickness = 0.9
-                });
+                ShapeKind = ShapeKind.CoordinateAxis,
+                X = axisX, Y = axisY, Width = w, Height = h,
+                StrokeColorHex = "#FF1E293B", StrokeThickness = 2.2,
+                ShowGridNumbers = showNumbers,
+                ShowGridLines = showGridLines,
+                ShowAxisNames = showAxisNames,
+                AxisPixelsPerUnit = step
             }
-            int ny = (int)Math.Floor((h * 0.5 - 10) / DefaultPxPerUnit);
-            for (int j = -ny; j <= ny; j++)
-            {
-                if (j == 0) continue;
-                double gy = oy - j * DefaultPxPerUnit;
-                list.Add(new ShapeElement
-                {
-                    ShapeKind = ShapeKind.Line,
-                    X = axisX + 8, Y = gy, Width = w - 16, Height = 1,
-                    ControlPoints = { new(axisX + 8, gy), new(axisX + w - 8, gy) },
-                    StrokeColorHex = "#3364748B", StrokeThickness = 0.9
-                });
-            }
-        }
-
-        list.Add(new ShapeElement
-        {
-            ShapeKind = ShapeKind.CoordinateAxis,
-            X = axisX, Y = axisY, Width = w, Height = h,
-            StrokeColorHex = "#FF1E293B", StrokeThickness = 2.2,
-            ShowGridNumbers = showNumbers
-        });
-        return list;
+        };
     }
 
     public static List<BoardElement> BuildTangentLineElements(
         string expr, double x0, double axisX, double axisY, double axisW, double axisH,
-        double xRange = 6.0, string colorHex = "#FF059669")
+        double xRange = 6.0, string colorHex = "#FF059669", double pxPerUnit = DefaultPxPerUnit)
     {
         var list = new List<BoardElement>();
         if (!MathExpressionEvaluator.TryEvaluate(expr, x0, out double y0)) return list;
@@ -402,13 +441,14 @@ public static class FunctionGraphBuilder
         if (!MathExpressionEvaluator.TryEvaluate(expr, x0 + h, out double yp) ||
             !MathExpressionEvaluator.TryEvaluate(expr, x0 - h, out double ym)) return list;
 
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
         double slope = (yp - ym) / (2 * h);
         double intercept = y0 - slope * x0;
 
         double ox = axisX + axisW * 0.5;
         double oy = axisY + axisH * 0.5;
-        double maxX = Math.Min(xRange, (axisW * 0.5 - 12) / DefaultPxPerUnit);
-        double maxY = (axisH * 0.5 - 12) / DefaultPxPerUnit;
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 12) / step);
+        double maxY = (axisH * 0.5 - 12) / step;
 
         double lx1 = x0 - 3.0, lx2 = x0 + 3.0;
         lx1 = Math.Max(-maxX, lx1);
@@ -423,8 +463,8 @@ public static class FunctionGraphBuilder
             lx2 = Math.Clamp((ly2 - intercept) / slope, -maxX, maxX);
         }
 
-        double sx1 = ox + lx1 * DefaultPxPerUnit, sy1 = oy - ly1 * DefaultPxPerUnit;
-        double sx2 = ox + lx2 * DefaultPxPerUnit, sy2 = oy - ly2 * DefaultPxPerUnit;
+        double sx1 = ox + lx1 * step, sy1 = oy - ly1 * step;
+        double sx2 = ox + lx2 * step, sy2 = oy - ly2 * step;
         list.Add(new ShapeElement
         {
             ShapeKind = ShapeKind.Line,
@@ -434,15 +474,15 @@ public static class FunctionGraphBuilder
             StrokeColorHex = colorHex, StrokeThickness = 2.4
         });
 
-        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, x0, y0, "T", colorHex));
+        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, x0, y0, "T", colorHex, step));
 
         string eq = intercept >= 0
             ? $"y = {slope:0.##}x + {intercept:0.##}"
             : $"y = {slope:0.##}x - {Math.Abs(intercept):0.##}";
         list.Add(new TextElement
         {
-            X = ox + x0 * DefaultPxPerUnit + 12,
-            Y = oy - y0 * DefaultPxPerUnit + 6,
+            X = ox + x0 * step + 12,
+            Y = oy - y0 * step + 6,
             Width = Math.Max(140, eq.Length * 9.5 + 16),
             Height = 26,
             Text = eq,
@@ -457,15 +497,16 @@ public static class FunctionGraphBuilder
 
     public static List<BoardElement> BuildAsymptoteElements(
         bool isVertical, double value, double axisX, double axisY, double axisW, double axisH,
-        string colorHex = "#FFEA580C")
+        string colorHex = "#FFEA580C", double pxPerUnit = DefaultPxPerUnit)
     {
         var list = new List<BoardElement>();
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
         double ox = axisX + axisW * 0.5;
         double oy = axisY + axisH * 0.5;
 
         if (isVertical)
         {
-            double px = ox + value * DefaultPxPerUnit;
+            double px = ox + value * step;
             list.Add(new ShapeElement
             {
                 ShapeKind = ShapeKind.DashedLine, IsDashed = true,
@@ -482,7 +523,7 @@ public static class FunctionGraphBuilder
         }
         else
         {
-            double py = oy - value * DefaultPxPerUnit;
+            double py = oy - value * step;
             list.Add(new ShapeElement
             {
                 ShapeKind = ShapeKind.DashedLine, IsDashed = true,
@@ -502,14 +543,16 @@ public static class FunctionGraphBuilder
 
     public static List<BoardElement> BuildIntersectionPointsElements(
         string expr1, string expr2, double axisX, double axisY, double axisW, double axisH,
-        double xRange = 6.0, string colorHex = "#FF7C3AED")
+        double xRange = 6.0, string colorHex = "#FF7C3AED", double pxPerUnit = DefaultPxPerUnit, string labelPrefix = "I")
     {
         var list = new List<BoardElement>();
-        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / DefaultPxPerUnit);
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / step);
         int steps = 240;
         double dx = (2 * maxX) / steps;
         double prevX = -maxX;
         double? prevDiff = Diff(expr1, expr2, prevX);
+        double? lastFoundX = null;
         int found = 0;
 
         for (int i = 1; i <= steps && found < 6; i++)
@@ -520,21 +563,27 @@ public static class FunctionGraphBuilder
             {
                 if (prevDiff.Value * curDiff.Value <= 0)
                 {
-                    // Bisection refinement
                     double lo = prevX, hi = curX, fLo = prevDiff.Value;
-                    for (int k = 0; k < 20; k++)
+                    for (int k = 0; k < 22; k++)
                     {
                         double mid = (lo + hi) * 0.5;
                         double? fm = Diff(expr1, expr2, mid);
                         if (!fm.HasValue) break;
+                        if (Math.Abs(fLo) < 1e-12) { hi = lo; break; }
                         if (fLo * fm.Value <= 0) hi = mid;
                         else { lo = mid; fLo = fm.Value; }
                     }
                     double rx = (lo + hi) * 0.5;
-                    if (MathExpressionEvaluator.TryEvaluate(expr1, rx, out double ry))
+                    if (!lastFoundX.HasValue || Math.Abs(rx - lastFoundX.Value) > Math.Max(dx * 0.6, 1e-3))
                     {
-                        found++;
-                        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, rx, ry, $"I{found}", colorHex));
+                        if (Math.Abs(rx) < 1e-6) rx = 0;
+                        if (MathExpressionEvaluator.TryEvaluate(expr1, rx, out double ry))
+                        {
+                            if (Math.Abs(ry) < 1e-6) ry = 0;
+                            lastFoundX = rx;
+                            found++;
+                            list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, rx, ry, $"{labelPrefix}{found}", colorHex, step));
+                        }
                     }
                 }
             }
@@ -546,10 +595,11 @@ public static class FunctionGraphBuilder
 
     public static List<BoardElement> BuildExtremaPointsElements(
         string expr, double axisX, double axisY, double axisW, double axisH,
-        double xRange = 6.0, string colorHex = "#FFDC2626")
+        double xRange = 6.0, string colorHex = "#FFDC2626", double pxPerUnit = DefaultPxPerUnit)
     {
         var list = new List<BoardElement>();
-        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / DefaultPxPerUnit);
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
+        double maxX = Math.Min(xRange, (axisW * 0.5 - 14) / step);
         int steps = 200;
         double dx = (2 * maxX) / steps;
         const double h = 1e-4;
@@ -570,7 +620,7 @@ public static class FunctionGraphBuilder
                     {
                         string lbl = prevD.Value > 0 ? "CĐ" : "CT";
                         found++;
-                        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, ex, ey, lbl, colorHex));
+                        list.AddRange(BuildPointMarker(axisX, axisY, axisW, axisH, ex, ey, lbl, colorHex, step));
                     }
                 }
             }
@@ -582,13 +632,14 @@ public static class FunctionGraphBuilder
 
     public static List<BoardElement> BuildShadedAreaElements(
         string expr, double a, double b, double axisX, double axisY, double axisW, double axisH,
-        string colorHex = "#553B82F6")
+        string colorHex = "#553B82F6", double pxPerUnit = DefaultPxPerUnit)
     {
         var list = new List<BoardElement>();
         if (a > b) (a, b) = (b, a);
+        double step = Math.Clamp(pxPerUnit <= 0 ? DefaultPxPerUnit : pxPerUnit, 14.0, 96.0);
         double ox = axisX + axisW * 0.5;
         double oy = axisY + axisH * 0.5;
-        double maxY = (axisH * 0.5 - 12) / DefaultPxPerUnit;
+        double maxY = (axisH * 0.5 - 12) / step;
         int bars = 26;
         double dx = (b - a) / bars;
         double area = 0;
@@ -601,8 +652,8 @@ public static class FunctionGraphBuilder
                 area += um * dx;
 
             double clampedY = Math.Clamp(uy, -maxY, maxY);
-            double px = ox + ux * DefaultPxPerUnit;
-            double py = oy - clampedY * DefaultPxPerUnit;
+            double px = ox + ux * step;
+            double py = oy - clampedY * step;
             if (Math.Abs(py - oy) < 2) continue;
 
             list.Add(new ShapeElement
@@ -611,14 +662,14 @@ public static class FunctionGraphBuilder
                 X = px, Y = Math.Min(py, oy),
                 Width = 2, Height = Math.Max(2, Math.Abs(oy - py)),
                 ControlPoints = { new(px, oy), new(px, py) },
-                StrokeColorHex = colorHex, StrokeThickness = Math.Max(2, (b - a) * DefaultPxPerUnit / bars * 0.65)
+                StrokeColorHex = colorHex, StrokeThickness = Math.Max(2, (b - a) * step / bars * 0.65)
             });
         }
 
         double midX = (a + b) * 0.5;
         list.Add(new TextElement
         {
-            X = ox + midX * DefaultPxPerUnit - 36,
+            X = ox + midX * step - 36,
             Y = oy + 8,
             Width = 96, Height = 26,
             Text = $"S ≈ {area:0.##}",
@@ -648,37 +699,38 @@ public static class FunctionGraphBuilder
         List<BoardElement> elements,
         string functionExpression,
         double ox, double oy, double h,
-        double maxUnitsX, double maxUnitsY,
-        string curveColorHex, double curveThickness)
+        double minUnitsX, double maxUnitsX, double maxUnitsY,
+        string curveColorHex, double curveThickness,
+        double pxPerUnit = DefaultPxPerUnit, bool isDashed = false)
     {
         var currentSegment = new List<InkPoint>();
-        int samples = 200;
+        int samples = 220;
         for (int i = 0; i <= samples; i++)
         {
-            double ux = -maxUnitsX + (2.0 * maxUnitsX * i / samples);
+            double ux = minUnitsX + ((maxUnitsX - minUnitsX) * i / samples);
             if (MathExpressionEvaluator.TryEvaluate(functionExpression, ux, out double uy) &&
                 Math.Abs(uy) <= maxUnitsY + 0.6)
             {
-                double px = ox + ux * DefaultPxPerUnit;
-                double py = oy - uy * DefaultPxPerUnit;
+                double px = ox + ux * pxPerUnit;
+                double py = oy - uy * pxPerUnit;
 
                 if (currentSegment.Count > 0 && Math.Abs(py - currentSegment[^1].Y) > h * 0.45)
                 {
-                    FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness);
+                    FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness, isDashed);
                     currentSegment = new List<InkPoint>();
                 }
                 currentSegment.Add(new InkPoint(px, py));
             }
             else if (currentSegment.Count > 0)
             {
-                FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness);
+                FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness, isDashed);
                 currentSegment = new List<InkPoint>();
             }
         }
-        FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness);
+        FlushCurveSegment(elements, currentSegment, curveColorHex, curveThickness, isDashed);
     }
 
-    private static void FlushCurveSegment(List<BoardElement> output, List<InkPoint> pts, string colorHex, double thickness)
+    private static void FlushCurveSegment(List<BoardElement> output, List<InkPoint> pts, string colorHex, double thickness, bool isDashed = false)
     {
         if (pts.Count < 2) return;
         double minX = pts.Min(p => p.X), maxX = pts.Max(p => p.X);
@@ -692,7 +744,8 @@ public static class FunctionGraphBuilder
             Height = Math.Max(4, maxY - minY),
             ControlPoints = pts.ToList(),
             StrokeColorHex = colorHex,
-            StrokeThickness = thickness
+            StrokeThickness = thickness,
+            IsDashed = isDashed
         });
     }
 }

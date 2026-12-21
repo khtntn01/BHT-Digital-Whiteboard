@@ -49,7 +49,10 @@ public partial class MainWindow : Window
     private List<BoardElement> _lastAiDrawnElements = new();
     private char _nextPointLetter = 'A';
     private double _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW = 460, _lastGraphAxisH = 380;
+    private double _lastGraphPxPerUnit = 32.0;
     private bool _hasLastGraphAxis;
+    private List<Guid> _lastGraphElementIds = new();
+    private string _activeToolPanelKey = "Pen";
 
     private BoardDocument ActiveBoard => _openBoards[_activeBoardIndex];
     private BoardPage ActivePage => ActiveBoard.ActivePage;
@@ -63,7 +66,6 @@ public partial class MainWindow : Window
             ElementExtraRenderer = ElementVisualRenderer.RenderElement
         };
         _canvasController.SelectionChanged += (_, _) => UpdateSelectionSizeReadout();
-        _canvasController.ShapeCommitted += (_, el) => SwitchToSelectMode(new[] { el });
         _openBoards.Add(new BoardDocument { Title = "Bảng giảng dạy 1" });
         ThemeManager.ApplyTheme(_settingsService.Current.Theme);
 
@@ -277,10 +279,13 @@ public partial class MainWindow : Window
 
         string[] strokePalette = { "#FF111827", "#FF1E40AF", "#FFDC2626", "#FF059669", "#FFD97706", "#FF7C3AED", "#FF0891B2", "#FFFFFFFF" };
         string[] fillPalette = { "#00000000", "#FFDBEAFE", "#FFFEF9C3", "#FFD1FAE5", "#FFFCE7F3", "#FFE2E8F0", "#FFFFFFFF" };
+        string[] textBgPalette = { "#00FFFFFF", "#FFFFFFFF", "#FFFEF9C3", "#FFDBEAFE", "#FFD1FAE5", "#FFFCE7F3" };
 
         PopulateMiniSwatches(SelShapeStrokeColors, strokePalette, hex => ApplySelectedShapeColor(hex, isFill: false));
         PopulateMiniSwatches(SelShapeFillColors, fillPalette, hex => ApplySelectedShapeColor(hex, isFill: true));
         PopulateMiniSwatches(SelTextColors, strokePalette, ApplySelectedTextColor);
+        if (SelTextBgColors != null)
+            PopulateMiniSwatches(SelTextBgColors, textBgPalette, ApplySelectedTextBgColor);
         PopulateMiniSwatches(SelStrokeColors, strokePalette, ApplySelectedStrokeColor);
         if (Sel3DColors != null)
             PopulateMiniSwatches(Sel3DColors, strokePalette, ApplySelected3DColor);
@@ -356,6 +361,11 @@ public partial class MainWindow : Window
         InkSurface.PalmRejectionEnabled = s.PalmRejectionEnabled;
         SldEraserSize.Value = s.EraserRadius;
         InkSurface.EraserRadius = s.EraserRadius;
+
+        // Default ballpoint thickness on launch: 1.0 px
+        InkSurface.CurrentThickness = 1.0;
+        if (SldThickness != null) SldThickness.Value = 1.0;
+        if (TxtThickness != null) TxtThickness.Text = "1.0 px";
 
         foreach (ComboBoxItem item in CmbTheme.Items)
         {
@@ -483,6 +493,7 @@ public partial class MainWindow : Window
 
         SelectLeftToolToggle(tb);
         ClearQuickPenChecks();
+        _activeToolPanelKey = key;
         ShowRightPropertiesFor(key);
 
         if (key != "Select" && _canvasController.Selection.HasSelection)
@@ -509,7 +520,7 @@ public partial class MainWindow : Window
                 break;
             case "Graph":
             case "Physics":
-                InkSurface.CurrentTool = ActiveTool.Pen;
+                InkSurface.CurrentTool = ActiveTool.Select;
                 break;
             case "Text":
                 InkSurface.CurrentTool = ActiveTool.Select;
@@ -850,6 +861,30 @@ public partial class MainWindow : Window
         MarkDirty();
     }
 
+    private void BtnBackToActiveTool_Click(object sender, RoutedEventArgs e)
+    {
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshOverlay();
+        ShowRightPropertiesFor(_activeToolPanelKey);
+    }
+
+    private static string GetVietnameseShapeName(ShapeKind kind) => kind switch
+    {
+        ShapeKind.Circle => "HÌNH TRÒN",
+        ShapeKind.Ellipse => "HÌNH ELIP",
+        ShapeKind.Line => "ĐOẠN THẲNG",
+        ShapeKind.DashedLine => "ĐƯỜNG NÉT ĐỨT",
+        ShapeKind.Arrow => "MŨI TÊN / VECTOR",
+        ShapeKind.Square => "HÌNH VUÔNG",
+        ShapeKind.Rectangle => "HÌNH CHỮ NHẬT",
+        ShapeKind.Triangle => "TAM GIÁC",
+        ShapeKind.Polygon => "ĐA GIÁC",
+        ShapeKind.Curve => "ĐƯỜNG CONG",
+        ShapeKind.CircularArc => "CUNG TRÒN",
+        ShapeKind.CoordinateAxis => "HỆ TRỤC TỌA ĐỘ OXY",
+        _ => "HÌNH HỌC"
+    };
+
     private void UpdateSelectionSizeReadout()
     {
         if (TxtSelWidth == null || TxtSelHeight == null || TxtSelInfo == null) return;
@@ -858,35 +893,52 @@ public partial class MainWindow : Window
         {
             if (Sel3DProps != null) Sel3DProps.Visibility = Visibility.Collapsed;
             SelShapeProps.Visibility = Visibility.Collapsed;
+            SelCircleProps.Visibility = Visibility.Collapsed;
+            SelLineProps.Visibility = Visibility.Collapsed;
+            SelArrowExtra.Visibility = Visibility.Collapsed;
+            SelArcProps.Visibility = Visibility.Collapsed;
+            SelPolygonProps.Visibility = Visibility.Collapsed;
+            SelCurveProps.Visibility = Visibility.Collapsed;
+            SelAxisProps.Visibility = Visibility.Collapsed;
             SelTextProps.Visibility = Visibility.Collapsed;
             SelStrokeProps.Visibility = Visibility.Collapsed;
             SelMathMediaProps.Visibility = Visibility.Collapsed;
             SelMathEditRow.Visibility = Visibility.Collapsed;
             SelImageOpacityRow.Visibility = Visibility.Collapsed;
+            SelMaskRow.Visibility = Visibility.Collapsed;
+            SelOrderLockRow.Visibility = Visibility.Collapsed;
+            SelBoxPositionAndSize.Visibility = Visibility.Collapsed;
+            BtnBackToActiveTool.Visibility = Visibility.Collapsed;
 
             if (!_canvasController.Selection.HasSelection)
             {
-                TxtSelInfo.Text = "Chưa chọn đối tượng. Bấm ⬚ Chọn và chạm vào đối tượng để chỉnh thuộc tính.";
+                if (_activeToolPanelKey != "Select" && _activeToolPanelKey != "HandPan")
+                {
+                    ShowRightPropertiesFor(_activeToolPanelKey);
+                    return;
+                }
+                TxtSelInfo.Text = "Chưa chọn đối tượng. Chạm trực tiếp vào đối tượng trên bảng để chỉnh thuộc tính riêng.";
                 return;
             }
 
-            if (InkSurface.CurrentTool == ActiveTool.Select)
+            // Show object inspector in right panel WITHOUT changing top active tool menu
+            if (RightPropertiesPanel.Visibility != Visibility.Visible)
             {
-                if (RightPropertiesPanel.Visibility != Visibility.Visible)
-                {
-                    RightPropertiesPanel.Visibility = Visibility.Visible;
-                    BtnToggleRightPanel.IsChecked = true;
-                }
-                if (PropSelect.Visibility != Visibility.Visible)
-                    ShowRightPropertiesFor("Select");
+                RightPropertiesPanel.Visibility = Visibility.Visible;
+                BtnToggleRightPanel.IsChecked = true;
             }
+            if (PropSelect.Visibility != Visibility.Visible)
+                ShowRightPropertiesFor("Select");
+
+            BtnBackToActiveTool.Visibility = (_activeToolPanelKey != "Select" && _activeToolPanelKey != "HandPan")
+                ? Visibility.Visible
+                : Visibility.Collapsed;
 
             var bounds = _canvasController.Selection.GetSelectionBounds(ActivePage);
             TxtSelWidth.Text = Math.Round(bounds.Width).ToString(System.Globalization.CultureInfo.InvariantCulture);
             TxtSelHeight.Text = Math.Round(bounds.Height).ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (TxtSelPosX != null) TxtSelPosX.Text = Math.Round(bounds.X).ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (TxtSelPosY != null) TxtSelPosY.Text = Math.Round(bounds.Y).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            TxtSelInfo.Text = $"Đang chọn {_canvasController.Selection.SelectedElementIds.Count} đối tượng & {_canvasController.Selection.SelectedStrokeIds.Count} nét.";
 
             if (_canvasController.Selection.SelectedElementIds.Count == 1)
             {
@@ -894,7 +946,6 @@ public partial class MainWindow : Window
                 TxtShapeH.Text = TxtSelHeight.Text;
             }
 
-            // Populate type-specific editable properties
             var selElements = ActivePage.Elements
                 .Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id))
                 .ToList();
@@ -902,8 +953,18 @@ public partial class MainWindow : Window
                 .Where(s => _canvasController.Selection.SelectedStrokeIds.Contains(s.Id))
                 .ToList();
 
+            if (selElements.Count > 0)
+            {
+                SelBoxPositionAndSize.Visibility = Visibility.Visible;
+                SelBoxWH.Visibility = Visibility.Visible;
+                SelOrderLockRow.Visibility = Visibility.Visible;
+                ChkSelLocked.IsChecked = selElements.All(e => e.IsLocked);
+            }
+
             if (selElements.OfType<Solid3DElement>().FirstOrDefault() is Solid3DElement s3d && Sel3DProps != null)
             {
+                TxtSelInfo.Text = $"Đang chọn: KHỐI KHÔNG GIAN 3D ({s3d.SolidKind})";
+                TxtPropHeader.Text = "THUỘC TÍNH: HÌNH 3D";
                 Sel3DProps.Visibility = Visibility.Visible;
                 TxtSel3DInfo.Text = $"HÌNH KHÔNG GIAN 3D ({s3d.SolidKind})";
                 SldSel3DYaw.Value = Math.Clamp(s3d.YawDegrees, -180, 180);
@@ -960,21 +1021,144 @@ public partial class MainWindow : Window
                     SyncSelected3DPointControls(s3d);
                 }
             }
-
-            if (selElements.OfType<ShapeElement>().FirstOrDefault() is ShapeElement sh)
+            else if (selElements.OfType<ShapeElement>().FirstOrDefault() is ShapeElement sh)
             {
+                string typeName = GetVietnameseShapeName(sh.ShapeKind);
+                TxtSelInfo.Text = selElements.Count > 1
+                    ? $"Đang chọn nhóm ({selElements.Count} thành phần • chính: {typeName})"
+                    : $"Đang chọn: {typeName}";
+                TxtPropHeader.Text = $"THUỘC TÍNH: {typeName}";
                 SelShapeProps.Visibility = Visibility.Visible;
-                TxtSelShapeLabel.Text = $"THUỘC TÍNH HÌNH ({sh.ShapeKind})";
-                SldSelShapeThickness.Value = Math.Clamp(sh.StrokeThickness, 1, 16);
+                TxtSelShapeLabel.Text = $"THUỘC TÍNH {typeName}";
+
+                // Reset optional shape blocks, then turn on strictly what belongs to THIS ShapeKind
+                SelShapeFillRow.Visibility = Visibility.Collapsed;
+                SelShapeRotationRow.Visibility = Visibility.Collapsed;
+                ChkSelCircleRadiusLine.Visibility = Visibility.Collapsed;
+
+                switch (sh.ShapeKind)
+                {
+                    case ShapeKind.Circle:
+                    {
+                        SelBoxWH.Visibility = Visibility.Collapsed; // Uses Radius & Diameter instead
+                        SelCircleProps.Visibility = Visibility.Visible;
+                        ChkSelCircleRadiusLine.Visibility = Visibility.Visible;
+                        SelShapeFillRow.Visibility = Visibility.Visible;
+                        double r = Math.Round(Math.Min(sh.Width, sh.Height) * 0.5, 1);
+                        TxtSelCircleRadius.Text = r.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        TxtSelCircleDiameter.Text = (r * 2).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        ChkSelShowCenter.IsChecked = sh.ShowCenter;
+                        TxtSelCenterLabel.Text = sh.CenterLabel ?? "O";
+                        ChkSelCircleRadiusLine.IsChecked = sh.ShowRadius;
+                        break;
+                    }
+                    case ShapeKind.Ellipse:
+                    {
+                        SelCircleProps.Visibility = Visibility.Visible; // Center toggle & rename applies cleanly; hide radius metric box
+                        double r = Math.Round(sh.Width * 0.5, 1);
+                        TxtSelCircleRadius.Text = r.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        TxtSelCircleDiameter.Text = Math.Round(sh.Width, 1).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        ChkSelShowCenter.IsChecked = sh.ShowCenter;
+                        TxtSelCenterLabel.Text = sh.CenterLabel ?? "O";
+                        SelShapeFillRow.Visibility = Visibility.Visible;
+                        SelShapeRotationRow.Visibility = Visibility.Visible;
+                        break;
+                    }
+                    case ShapeKind.CircularArc:
+                    {
+                        SelCircleProps.Visibility = Visibility.Visible;
+                        SelArcProps.Visibility = Visibility.Visible;
+                        double r = Math.Round(Math.Min(sh.Width, sh.Height) * 0.5, 1);
+                        TxtSelCircleRadius.Text = r.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        TxtSelCircleDiameter.Text = (r * 2).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                        ChkSelShowCenter.IsChecked = sh.ShowCenter;
+                        TxtSelCenterLabel.Text = sh.CenterLabel ?? "O";
+                        TxtSelArcStart.Text = Math.Round(sh.ArcStartAngle).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        TxtSelArcSweep.Text = Math.Round(sh.ArcSweepAngle).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        break;
+                    }
+                    case ShapeKind.Line:
+                    case ShapeKind.DashedLine:
+                    case ShapeKind.Arrow:
+                    {
+                        SelBoxWH.Visibility = Visibility.Collapsed; // Uses Length L & Angle instead
+                        SelLineProps.Visibility = Visibility.Visible;
+                        var p1 = sh.ControlPoints.Count >= 2 ? sh.ControlPoints[0] : new InkPoint(sh.X, sh.Y);
+                        var p2 = sh.ControlPoints.Count >= 2 ? sh.ControlPoints[1] : new InkPoint(sh.X + sh.Width, sh.Y + sh.Height);
+                        double dx = p2.X - p1.X, dy = -(p2.Y - p1.Y);
+                        double len = Math.Sqrt(dx * dx + dy * dy);
+                        double deg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+                        TxtSelLineLen.Text = Math.Round(len).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        TxtSelLineDeg.Text = Math.Round(deg).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        if (sh.ShapeKind == ShapeKind.Arrow)
+                        {
+                            SelArrowExtra.Visibility = Visibility.Visible;
+                            SldSelArrowHead.Value = Math.Clamp(sh.ArrowHeadSize, 6, 32);
+                            TxtSelArrowHeadVal.Text = $"{Math.Round(SldSelArrowHead.Value)} px";
+                            ChkSelArrowBoth.IsChecked = sh.ShowArrowAtStart;
+                        }
+                        break;
+                    }
+                    case ShapeKind.Polygon:
+                    {
+                        if (sh.ControlPoints.Count < 3)
+                        {
+                            SelPolygonProps.Visibility = Visibility.Visible;
+                            TxtSelPolySides.Text = Math.Clamp(sh.PolygonSides, 3, 24).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        }
+                        SelShapeFillRow.Visibility = Visibility.Visible;
+                        SelShapeRotationRow.Visibility = Visibility.Visible;
+                        break;
+                    }
+                    case ShapeKind.Curve:
+                    {
+                        if (sh.ControlPoints.Count <= 3)
+                        {
+                            SelCurveProps.Visibility = Visibility.Visible;
+                            SldSelCurveBulge.Value = Math.Clamp(sh.CurveBulge, -1.4, 1.4);
+                            TxtSelCurveBulgeVal.Text = $"{SldSelCurveBulge.Value:0.00}";
+                        }
+                        break;
+                    }
+                    case ShapeKind.CoordinateAxis:
+                    {
+                        SelAxisProps.Visibility = Visibility.Visible;
+                        ChkSelAxisNumbers.IsChecked = sh.ShowGridNumbers;
+                        ChkSelAxisGrid.IsChecked = sh.ShowGridLines;
+                        ChkSelAxisNames.IsChecked = sh.ShowAxisNames;
+                        TxtSelAxisStep.Text = Math.Round(Math.Clamp(sh.AxisPixelsPerUnit <= 0 ? 32 : sh.AxisPixelsPerUnit, 14, 96))
+                            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        break;
+                    }
+                    default: // Rectangle, Square, Triangle
+                    {
+                        SelShapeFillRow.Visibility = Visibility.Visible;
+                        SelShapeRotationRow.Visibility = Visibility.Visible;
+                        break;
+                    }
+                }
+
+                SldSelShapeThickness.Value = Math.Clamp(sh.StrokeThickness, 0.5, 16);
+                SldSelShapeOpacity.Value = Math.Clamp(sh.Opacity, 0.1, 1.0);
+                TxtSelShapeOpacityVal.Text = $"{Math.Round(sh.Opacity * 100)}%";
                 SldSelShapeAngle.Value = Math.Clamp(sh.RotationDegrees, -180, 180);
                 TxtSelShapeAngleVal.Text = $"{Math.Round(sh.RotationDegrees)}°";
-                ChkSelShapeDashed.IsChecked = sh.IsDashed || sh.ShapeKind == ShapeKind.DashedLine;
-                ChkSelAxisNumbers.Visibility = sh.ShapeKind == ShapeKind.CoordinateAxis ? Visibility.Visible : Visibility.Collapsed;
-                ChkSelAxisNumbers.IsChecked = sh.ShowGridNumbers;
+                string dashPat = sh.ShapeKind == ShapeKind.DashedLine || (sh.IsDashed && sh.LineDashPattern == "Solid")
+                    ? "Dash"
+                    : sh.LineDashPattern;
+                foreach (ComboBoxItem item in CmbSelShapeDashStyle.Items)
+                {
+                    if (string.Equals(item.Tag?.ToString(), dashPat, StringComparison.OrdinalIgnoreCase))
+                    {
+                        CmbSelShapeDashStyle.SelectedItem = item;
+                        break;
+                    }
+                }
             }
-
-            if (selElements.OfType<TextElement>().FirstOrDefault() is TextElement te)
+            else if (selElements.OfType<TextElement>().FirstOrDefault() is TextElement te)
             {
+                TxtSelInfo.Text = "Đang chọn: VĂN BẢN";
+                TxtPropHeader.Text = "THUỘC TÍNH: VĂN BẢN";
                 SelTextProps.Visibility = Visibility.Visible;
                 TxtSelTextContent.Text = te.Text;
                 TxtSelTextSize.Text = Math.Round(te.FontSize).ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -999,11 +1183,48 @@ public partial class MainWindow : Window
                     }
                 }
             }
-
-            if (selStrokes.FirstOrDefault() is StrokeData st)
+            else if (selElements.OfType<MathElement>().FirstOrDefault() is MathElement me)
             {
+                TxtSelInfo.Text = "Đang chọn: CÔNG THỨC TOÁN LATEX";
+                TxtPropHeader.Text = "THUỘC TÍNH: CÔNG THỨC";
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                SelMathEditRow.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = "CÔNG THỨC TOÁN HỌC (LATEX)";
+                TxtSelLatex.Text = me.Latex;
+                TxtSelMathSize.Text = Math.Round(me.FontSize).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (selElements.OfType<ImageElement>().FirstOrDefault() is ImageElement ie)
+            {
+                TxtSelInfo.Text = "Đang chọn: HÌNH ẢNH";
+                TxtPropHeader.Text = "THUỘC TÍNH: HÌNH ẢNH";
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                SelImageOpacityRow.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = "HÌNH ẢNH CHÈN TRÊN BẢNG";
+                SldSelMediaOpacity.Value = Math.Clamp(ie.Opacity, 0.1, 1.0);
+            }
+            else if (selElements.OfType<PdfPageElement>().FirstOrDefault() is PdfPageElement pe)
+            {
+                TxtSelInfo.Text = $"Đang chọn: TRANG PDF #{pe.PageNumber}";
+                TxtPropHeader.Text = "THUỘC TÍNH: TRANG PDF";
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = $"TRANG PDF (Trang {pe.PageNumber}) — Dùng 🔒 Khóa để viết đè không bị trượt";
+            }
+            else if (selElements.OfType<MaskCurtainElement>().FirstOrDefault() is MaskCurtainElement mk)
+            {
+                TxtSelInfo.Text = "Đang chọn: RÈM CHE ĐÁP ÁN";
+                TxtPropHeader.Text = "THUỘC TÍNH: RÈM CHE";
+                SelMathMediaProps.Visibility = Visibility.Visible;
+                SelMaskRow.Visibility = Visibility.Visible;
+                TxtSelMathMediaLabel.Text = "RÈM CHE ĐÁP ÁN TRÊN BẢNG";
+                TxtSelMaskLabel.Text = mk.Label;
+                ChkSelMaskRevealed.IsChecked = mk.IsRevealed;
+            }
+            else if (selStrokes.FirstOrDefault() is StrokeData st)
+            {
+                TxtSelInfo.Text = $"Đang chọn: {selStrokes.Count} NÉT BÚT";
+                TxtPropHeader.Text = "THUỘC TÍNH: NÉT BÚT";
                 SelStrokeProps.Visibility = Visibility.Visible;
-                SldSelStrokeThickness.Value = Math.Clamp(st.Thickness, 1, 24);
+                SldSelStrokeThickness.Value = Math.Clamp(st.Thickness, 0.5, 24);
                 SldSelStrokeOpacity.Value = Math.Clamp(st.Opacity, 0.15, 1.0);
                 foreach (ComboBoxItem item in CmbSelStrokePenType.Items)
                 {
@@ -1014,26 +1235,19 @@ public partial class MainWindow : Window
                     }
                 }
             }
-
-            if (selElements.OfType<MathElement>().FirstOrDefault() is MathElement me)
-            {
-                SelMathMediaProps.Visibility = Visibility.Visible;
-                SelMathEditRow.Visibility = Visibility.Visible;
-                TxtSelMathMediaLabel.Text = "CÔNG THỨC TOÁN HỌC (LATEX)";
-                TxtSelLatex.Text = me.Latex;
-            }
-            else if (selElements.OfType<ImageElement>().FirstOrDefault() is ImageElement ie)
-            {
-                SelMathMediaProps.Visibility = Visibility.Visible;
-                SelImageOpacityRow.Visibility = Visibility.Visible;
-                TxtSelMathMediaLabel.Text = "HÌNH ẢNH CHÈN TRÊN BẢNG";
-                SldSelMediaOpacity.Value = Math.Clamp(ie.Opacity, 0.1, 1.0);
-            }
         }
         finally
         {
             _isUpdatingInspector = false;
         }
+    }
+
+    private void ApplySelectedTextBgColor(string hex)
+    {
+        foreach (var el in ActivePage.Elements.OfType<TextElement>().Where(e => _canvasController.Selection.SelectedElementIds.Contains(e.Id)))
+            el.BackgroundHex = hex;
+        InkSurface.RefreshElements();
+        MarkDirty();
     }
 
     private void ApplySelectedShapeColor(string hex, bool isFill)
@@ -1268,19 +1482,57 @@ public partial class MainWindow : Window
             "ShapeH" => TxtShapeH,
             "GraphW" => TxtGraphW,
             "GraphH" => TxtGraphH,
+            "GraphPx" => TxtGraphPxPerUnit,
             "AngleLen" => TxtAngleLen,
             "AngleDeg" => TxtAngleDeg,
+            "CircleR" => TxtSelCircleRadius,
+            "LineLen" => TxtSelLineLen,
+            "LineDeg" => TxtSelLineDeg,
+            "ArcStart" => TxtSelArcStart,
+            "ArcSweep" => TxtSelArcSweep,
+            "PolySides" => TxtSelPolySides,
+            "AxisStep" => TxtSelAxisStep,
+            "TextSize" => TxtSelTextSize,
+            "MathSize" => TxtSelMathSize,
             _ => null
         };
         if (target == null) return;
 
         double cur = double.TryParse(target.Text, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 0;
-        double min = parts[0] is "SelX" or "SelY" ? -10000 : 10;
-        double next = Math.Clamp(Math.Round(cur + delta, 1), min, 10000);
+        double min = parts[0] switch
+        {
+            "SelX" or "SelY" or "LineDeg" => -10000,
+            "ArcStart" => 0,
+            "ArcSweep" => 1,
+            "PolySides" => 3,
+            "AxisStep" or "GraphPx" => 14,
+            "TextSize" or "MathSize" => 8,
+            _ => 5
+        };
+        double max = parts[0] switch
+        {
+            "PolySides" => 24,
+            "ArcSweep" => 359,
+            "ArcStart" => 360,
+            "AxisStep" or "GraphPx" => 96,
+            "TextSize" or "MathSize" => 120,
+            _ => 10000
+        };
+        double next = Math.Clamp(Math.Round(cur + delta, 1), min, max);
         target.Text = next.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
         if (parts[0] is "SelW" or "SelH" or "SelX" or "SelY")
             BtnApplySelectedSize_Click(sender, e);
+        else if (parts[0] == "CircleR")
+            SelCircleMetric_Commit(sender, e);
+        else if (parts[0] is "LineLen" or "LineDeg")
+            SelLineMetric_Commit(sender, e);
+        else if (parts[0] is "ArcStart" or "ArcSweep" or "PolySides" or "AxisStep")
+            SelShapeProp_Changed(sender, e);
+        else if (parts[0] == "TextSize")
+            SelTextProp_Changed(sender, e);
+        else if (parts[0] == "MathSize")
+            SelMathProp_Changed(sender, e);
     }
 
     private void BtnBakeSolid3D_Click(object sender, RoutedEventArgs e)
@@ -1365,15 +1617,183 @@ public partial class MainWindow : Window
         if (!CanApplyInspectorChanges()) return;
         double ang = Math.Round(SldSelShapeAngle.Value, 1);
         if (TxtSelShapeAngleVal != null) TxtSelShapeAngleVal.Text = $"{ang:0}°";
+        double opacity = Math.Round(SldSelShapeOpacity?.Value ?? 1.0, 2);
+        if (TxtSelShapeOpacityVal != null) TxtSelShapeOpacityVal.Text = $"{Math.Round(opacity * 100)}%";
+        string dashPat = (CmbSelShapeDashStyle?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Solid";
+        double arrowSz = Math.Round(SldSelArrowHead?.Value ?? 12.0, 1);
+        if (TxtSelArrowHeadVal != null) TxtSelArrowHeadVal.Text = $"{arrowSz:0} px";
+        double bulge = Math.Round(SldSelCurveBulge?.Value ?? -0.35, 2);
+        if (TxtSelCurveBulgeVal != null) TxtSelCurveBulgeVal.Text = $"{bulge:0.00}";
+
         foreach (var sh in ActivePage.Elements.OfType<ShapeElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
         {
             sh.StrokeThickness = Math.Round(SldSelShapeThickness.Value, 1);
+            sh.Opacity = opacity;
             sh.RotationDegrees = ang;
-            sh.IsDashed = ChkSelShapeDashed.IsChecked == true;
+            sh.LineDashPattern = dashPat;
+            sh.IsDashed = dashPat != "Solid";
+
+            if (sh.ShapeKind is ShapeKind.Circle or ShapeKind.Ellipse or ShapeKind.CircularArc)
+            {
+                sh.ShowCenter = ChkSelShowCenter?.IsChecked == true;
+                sh.CenterLabel = TxtSelCenterLabel?.Text.Trim() ?? "O";
+                if (sh.ShapeKind == ShapeKind.Circle)
+                    sh.ShowRadius = ChkSelCircleRadiusLine?.IsChecked == true;
+            }
+            if (sh.ShapeKind == ShapeKind.Arrow)
+            {
+                sh.ArrowHeadSize = arrowSz;
+                sh.ShowArrowAtStart = ChkSelArrowBoth?.IsChecked == true;
+            }
+            if (sh.ShapeKind == ShapeKind.CircularArc)
+            {
+                if (double.TryParse(TxtSelArcStart?.Text, System.Globalization.CultureInfo.InvariantCulture, out double stA))
+                    sh.ArcStartAngle = stA;
+                if (double.TryParse(TxtSelArcSweep?.Text, System.Globalization.CultureInfo.InvariantCulture, out double swA))
+                    sh.ArcSweepAngle = Math.Clamp(swA, 1, 359);
+            }
+            if (sh.ShapeKind == ShapeKind.Polygon && sh.ControlPoints.Count < 3)
+            {
+                if (int.TryParse(TxtSelPolySides?.Text, System.Globalization.CultureInfo.InvariantCulture, out int sides))
+                    sh.PolygonSides = Math.Clamp(sides, 3, 24);
+            }
+            if (sh.ShapeKind == ShapeKind.Curve && sh.ControlPoints.Count <= 3)
+            {
+                sh.CurveBulge = bulge;
+            }
             if (sh.ShapeKind == ShapeKind.CoordinateAxis)
-                sh.ShowGridNumbers = ChkSelAxisNumbers.IsChecked == true;
+            {
+                sh.ShowGridNumbers = ChkSelAxisNumbers?.IsChecked != false;
+                sh.ShowGridLines = ChkSelAxisGrid?.IsChecked == true;
+                sh.ShowAxisNames = ChkSelAxisNames?.IsChecked != false;
+                if (double.TryParse(TxtSelAxisStep?.Text, System.Globalization.CultureInfo.InvariantCulture, out double axStep))
+                    sh.AxisPixelsPerUnit = Math.Clamp(axStep, 14, 96);
+            }
         }
         InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelShapeProp_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        SelShapeProp_Changed(sender, e);
+    }
+
+    private void SelCircleMetric_Commit(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (!double.TryParse(TxtSelCircleRadius.Text, System.Globalization.CultureInfo.InvariantCulture, out double r)) return;
+        r = Math.Clamp(r, 5, 1200);
+        TxtSelCircleDiameter.Text = (r * 2).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+        foreach (var sh in ActivePage.Elements.OfType<ShapeElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            if (sh.ShapeKind is ShapeKind.Circle or ShapeKind.CircularArc)
+            {
+                double cx = sh.X + sh.Width * 0.5;
+                double cy = sh.Y + sh.Height * 0.5;
+                sh.X = cx - r;
+                sh.Y = cy - r;
+                sh.Width = r * 2;
+                sh.Height = r * 2;
+            }
+        }
+        InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
+        MarkDirty();
+    }
+
+    private void SelLineMetric_Commit(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (!double.TryParse(TxtSelLineLen.Text, System.Globalization.CultureInfo.InvariantCulture, out double len)) return;
+        if (!double.TryParse(TxtSelLineDeg.Text, System.Globalization.CultureInfo.InvariantCulture, out double deg)) return;
+        len = Math.Clamp(len, 8, 2500);
+        double rad = -deg * Math.PI / 180.0;
+
+        foreach (var sh in ActivePage.Elements.OfType<ShapeElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            if (sh.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
+            {
+                var p1 = sh.ControlPoints.Count >= 2 ? sh.ControlPoints[0] : new InkPoint(sh.X, sh.Y);
+                var p2 = new InkPoint(p1.X + len * Math.Cos(rad), p1.Y + len * Math.Sin(rad));
+                sh.ControlPoints = new List<InkPoint> { p1, p2 };
+                sh.X = Math.Min(p1.X, p2.X);
+                sh.Y = Math.Min(p1.Y, p2.Y);
+                sh.Width = Math.Max(4, Math.Abs(p2.X - p1.X));
+                sh.Height = Math.Max(4, Math.Abs(p2.Y - p1.Y));
+            }
+        }
+        InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
+        MarkDirty();
+    }
+
+    private void SelMathProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (!double.TryParse(TxtSelMathSize.Text, System.Globalization.CultureInfo.InvariantCulture, out double fs)) return;
+        fs = Math.Clamp(fs, 10, 120);
+        foreach (var me in ActivePage.Elements.OfType<MathElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+            me.FontSize = fs;
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void SelMaskProp_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        foreach (var mk in ActivePage.Elements.OfType<MaskCurtainElement>().Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+        {
+            mk.Label = TxtSelMaskLabel.Text;
+            mk.IsRevealed = ChkSelMaskRevealed.IsChecked == true;
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnBringForward_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_canvasController.Selection.HasSelection) return;
+        foreach (var id in _canvasController.Selection.SelectedElementIds)
+        {
+            int idx = ActivePage.Elements.FindIndex(el => el.Id == id);
+            if (idx >= 0 && idx < ActivePage.Elements.Count - 1)
+            {
+                var item = ActivePage.Elements[idx];
+                ActivePage.Elements.RemoveAt(idx);
+                ActivePage.Elements.Add(item);
+            }
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void BtnSendBackward_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_canvasController.Selection.HasSelection) return;
+        foreach (var id in _canvasController.Selection.SelectedElementIds)
+        {
+            int idx = ActivePage.Elements.FindIndex(el => el.Id == id);
+            if (idx > 0)
+            {
+                var item = ActivePage.Elements[idx];
+                ActivePage.Elements.RemoveAt(idx);
+                ActivePage.Elements.Insert(0, item);
+            }
+        }
+        InkSurface.RefreshElements();
+        MarkDirty();
+    }
+
+    private void ChkSelLocked_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        bool locked = ChkSelLocked.IsChecked == true;
+        foreach (var el in ActivePage.Elements.Where(el => _canvasController.Selection.SelectedElementIds.Contains(el.Id)))
+            el.IsLocked = locked;
+        InkSurface.RefreshOverlay();
         MarkDirty();
     }
 
@@ -1417,11 +1837,10 @@ public partial class MainWindow : Window
         GetViewportCenterWorld(out double wx, out double wy);
         var p1 = new Point(wx - len * 0.5 * Math.Cos(rad), wy - len * 0.5 * Math.Sin(rad));
         var p2 = new Point(wx + len * 0.5 * Math.Cos(rad), wy + len * 0.5 * Math.Sin(rad));
-        var seg = ShapeRenderer.CreateFromDrag(ShapeKind.Line, p1, p2, InkSurface.CurrentColorHex, "#00000000", Math.Max(2.2, InkSurface.CurrentThickness), false);
+        var seg = ShapeRenderer.CreateFromDrag(ShapeKind.Line, p1, p2, InkSurface.CurrentColorHex, "#00000000", Math.Max(1.5, InkSurface.CurrentThickness), false);
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, seg, $"Chèn đoạn thẳng góc {deg}°"));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(new[] { seg });
         TxtSaveStatus.Text = $"● Đã chèn đoạn thẳng dài {len:0} px nghiêng {deg:0}°";
     }
 
@@ -1470,7 +1889,6 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Chèn góc {deg}°", cmds));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(items);
         TxtSaveStatus.Text = $"● Đã chèn góc {deg:0}° (đã gộp nhóm)";
     }
 
@@ -1485,7 +1903,6 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, te, $"Chèn ký hiệu {sym}"));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(new[] { te });
         TxtSaveStatus.Text = $"● Đã chèn ký hiệu {sym}";
     }
 
@@ -1607,7 +2024,6 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, shape, "Chèn hình học theo kích thước"));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(new[] { shape });
     }
 
     private void BtnInsertNamedPoint_Click(object sender, RoutedEventArgs e)
@@ -1648,7 +2064,6 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Đặt điểm {label}", cmds));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(new BoardElement[] { dot, txt });
         TxtSaveStatus.Text = $"● Đã đặt điểm {label} lên bảng";
 
         if (label.Length == 1 && char.IsLetter(label[0]))
@@ -1688,50 +2103,150 @@ public partial class MainWindow : Window
             TxtGraphExpr.Text = b.Tag.ToString()!;
     }
 
-    private void BtnPlotGraph_Click(object sender, RoutedEventArgs e)
+    private string GetComboTagColor(ComboBox? cmb, string fallbackHex) =>
+        (cmb?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? fallbackHex;
+
+    private void SldGraphThickness_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
+        if (TxtGraphThickVal == null) return;
+        TxtGraphThickVal.Text = $"{e.NewValue:0.0}";
+    }
+
+    private (double w, double h, double xMin, double xMax, double pxPerUnit, double thick, bool isDashed, bool showGrid, bool showNumbers, bool showAxisNames) ReadGraphSettings()
+    {
+        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
+        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
+        double xMin = double.TryParse(TxtGraphXMin?.Text, System.Globalization.CultureInfo.InvariantCulture, out double mn) ? Math.Clamp(mn, -40, 39) : -6.0;
+        double xMax = double.TryParse(TxtGraphXMax?.Text, System.Globalization.CultureInfo.InvariantCulture, out double mx) ? Math.Clamp(mx, -39, 40) : 6.0;
+        if (xMin >= xMax) { xMin = -6; xMax = 6; }
+        double px = double.TryParse(TxtGraphPxPerUnit?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pu) ? Math.Clamp(pu, 14, 96) : 32.0;
+        double thick = Math.Round(SldGraphThickness?.Value ?? 2.5, 1);
+        bool dashed = ChkGraphDashed?.IsChecked == true;
+        bool grid = ChkGraphGridLines?.IsChecked != false;
+        bool nums = ChkGraphAxisNumbers?.IsChecked != false;
+        bool names = ChkGraphAxisNames?.IsChecked != false;
+        return (w, h, xMin, xMax, px, thick, dashed, grid, nums, names);
+    }
+
+    private List<(string Expression, string ColorHex)> ReadGraphFunctions()
+    {
+        var functions = new List<(string Expression, string ColorHex)>();
         string expr1 = TxtGraphExpr.Text.Trim();
         string expr2 = TxtGraphExpr2?.Text.Trim() ?? "";
         string expr3 = TxtGraphExpr3?.Text.Trim() ?? "";
-        if (string.IsNullOrWhiteSpace(expr1) && string.IsNullOrWhiteSpace(expr2) && string.IsNullOrWhiteSpace(expr3)) return;
+        if (!string.IsNullOrWhiteSpace(expr1)) functions.Add((expr1, GetComboTagColor(CmbGraphCol1, "#FF1D4ED8")));
+        if (!string.IsNullOrWhiteSpace(expr2)) functions.Add((expr2, GetComboTagColor(CmbGraphCol2, "#FFDC2626")));
+        if (!string.IsNullOrWhiteSpace(expr3)) functions.Add((expr3, GetComboTagColor(CmbGraphCol3, "#FF059669")));
+        return functions;
+    }
 
-        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
-        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
-        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
-        bool showNumbers = ChkGraphAxisNumbers?.IsChecked != false;
-        bool showGrid = ChkGraphGridLines?.IsChecked != false;
+    private List<BoardElement> BuildCurrentGraphItems(double axisX, double axisY)
+    {
+        var s = ReadGraphSettings();
+        var functions = ReadGraphFunctions();
+        if (functions.Count == 0) return new List<BoardElement>();
 
-        var functions = new List<(string Expression, string ColorHex)>();
-        if (!string.IsNullOrWhiteSpace(expr1)) functions.Add((expr1, InkSurface.CurrentColorHex));
-        if (!string.IsNullOrWhiteSpace(expr2)) functions.Add((expr2, "#FFDC2626"));
-        if (!string.IsNullOrWhiteSpace(expr3)) functions.Add((expr3, "#FF059669"));
+        double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
+        return FunctionGraphBuilder.BuildMultiGraphElements(
+            functions, axisX, axisY, s.w, s.h, xRange, s.thick,
+            s.showNumbers, s.showGrid, s.showAxisNames, s.pxPerUnit, s.isDashed, s.xMin, s.xMax);
+    }
 
+    private void BtnPlotGraph_Click(object sender, RoutedEventArgs e)
+    {
+        var functions = ReadGraphFunctions();
+        if (functions.Count == 0) return;
+
+        var s = ReadGraphSettings();
         GetViewportCenterWorld(out double wx, out double wy);
-        double axisX = wx - w / 2.0;
-        double axisY = wy - h / 2.0;
+        double axisX = wx - s.w / 2.0;
+        double axisY = wy - s.h / 2.0;
 
-        var items = new List<BoardElement>();
-        if (showGrid)
-            items.AddRange(FunctionGraphBuilder.BuildCoordinateGridElements(axisX, axisY, w, h, showNumbers, true).Where(el => el is ShapeElement s && s.ShapeKind != ShapeKind.CoordinateAxis));
-        items.AddRange(FunctionGraphBuilder.BuildMultiGraphElements(
-            functions, axisX, axisY, w, h, xRange, Math.Max(2.5, InkSurface.CurrentThickness), showNumbers));
+        var items = BuildCurrentGraphItems(axisX, axisY);
         BoardElement.AssignGroup(items);
 
-        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {expr1}")).ToList();
+        var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Vẽ đồ thị {functions[0].Expression}")).ToList();
         if (cmds.Count > 0)
         {
             _lastGraphAxisX = axisX;
             _lastGraphAxisY = axisY;
-            _lastGraphAxisW = w;
-            _lastGraphAxisH = h;
+            _lastGraphAxisW = s.w;
+            _lastGraphAxisH = s.h;
+            _lastGraphPxPerUnit = s.pxPerUnit;
             _hasLastGraphAxis = true;
+            _lastGraphElementIds = items.Select(i => i.Id).ToList();
 
-            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {expr1}", cmds));
+            GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Vẽ đồ thị {functions[0].Expression}", cmds));
+            _canvasController.Selection.Clear();
             InkSurface.RefreshElements();
+            InkSurface.RefreshOverlay();
             MarkDirty();
-            SwitchToSelectMode(items);
-            TxtSaveStatus.Text = $"● Đã vẽ {functions.Count} đồ thị trên cùng hệ trục Oxy (đã gộp nhóm)";
+            TxtSaveStatus.Text = $"● Đã vẽ {functions.Count} đồ thị trên cùng hệ trục Oxy";
         }
+    }
+
+    private void BtnUpdateLastGraph_Click(object sender, RoutedEventArgs e)
+    {
+        var functions = ReadGraphFunctions();
+        if (functions.Count == 0) return;
+        EnsureLastGraphAxis();
+        var s = ReadGraphSettings();
+
+        var oldItems = ActivePage.Elements.Where(el => _lastGraphElementIds.Contains(el.Id)).ToList();
+        double anchorX = _lastGraphAxisX;
+        double anchorY = _lastGraphAxisY;
+        if (oldItems.FirstOrDefault(el => el is ShapeElement sh && sh.ShapeKind == ShapeKind.CoordinateAxis) is ShapeElement oldAxis)
+        {
+            anchorX = oldAxis.X;
+            anchorY = oldAxis.Y;
+        }
+
+        var newItems = BuildCurrentGraphItems(anchorX, anchorY);
+        if (newItems.Count == 0) return;
+        BoardElement.AssignGroup(newItems);
+
+        var cmds = new List<IUndoableCommand>();
+        if (oldItems.Count > 0)
+            cmds.Add(new RemoveElementsCommand(ActivePage, oldItems));
+        foreach (var ne in newItems)
+            cmds.Add(new AddElementCommand(ActivePage, ne, "Cập nhật đồ thị"));
+
+        _lastGraphAxisX = anchorX;
+        _lastGraphAxisY = anchorY;
+        _lastGraphAxisW = s.w;
+        _lastGraphAxisH = s.h;
+        _lastGraphPxPerUnit = s.pxPerUnit;
+        _lastGraphElementIds = newItems.Select(i => i.Id).ToList();
+
+        GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand("Cập nhật đồ thị", cmds));
+        _canvasController.Selection.Clear();
+        InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
+        MarkDirty();
+        TxtSaveStatus.Text = $"● Đã cập nhật đồ thị ({s.w:0}×{s.h:0} px, {s.pxPerUnit:0} px/đv)";
+    }
+
+    private void BtnGraphZoomIn_Click(object sender, RoutedEventArgs e)
+    {
+        double cur = double.TryParse(TxtGraphPxPerUnit?.Text, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 32;
+        if (TxtGraphPxPerUnit != null) TxtGraphPxPerUnit.Text = Math.Clamp(cur + 6, 14, 96).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        if (_lastGraphElementIds.Count > 0) BtnUpdateLastGraph_Click(sender, e);
+    }
+
+    private void BtnGraphZoomOut_Click(object sender, RoutedEventArgs e)
+    {
+        double cur = double.TryParse(TxtGraphPxPerUnit?.Text, System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 32;
+        if (TxtGraphPxPerUnit != null) TxtGraphPxPerUnit.Text = Math.Clamp(cur - 6, 14, 96).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        if (_lastGraphElementIds.Count > 0) BtnUpdateLastGraph_Click(sender, e);
+    }
+
+    private void BtnGraphExpandFrame_Click(object sender, RoutedEventArgs e)
+    {
+        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? pw : 460;
+        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? ph : 380;
+        TxtGraphW.Text = Math.Clamp(w + 60, 220, 1400).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        TxtGraphH.Text = Math.Clamp(h + 50, 180, 1200).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        if (_lastGraphElementIds.Count > 0) BtnUpdateLastGraph_Click(sender, e);
     }
 
     private void EnsureLastGraphAxis()
@@ -1755,25 +2270,23 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand(actionName, cmds));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(items);
         TxtSaveStatus.Text = statusMsg;
     }
 
     private void BtnInsertBlankGrid_Click(object sender, RoutedEventArgs e)
     {
-        double w = double.TryParse(TxtGraphW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 220, 1400) : 460;
-        double h = double.TryParse(TxtGraphH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 180, 1200) : 380;
-        bool showNumbers = ChkGraphAxisNumbers?.IsChecked != false;
-        bool showGrid = ChkGraphGridLines?.IsChecked != false;
+        var s = ReadGraphSettings();
         GetViewportCenterWorld(out double wx, out double wy);
-        _lastGraphAxisX = wx - w / 2.0;
-        _lastGraphAxisY = wy - h / 2.0;
-        _lastGraphAxisW = w;
-        _lastGraphAxisH = h;
+        _lastGraphAxisX = wx - s.w / 2.0;
+        _lastGraphAxisY = wy - s.h / 2.0;
+        _lastGraphAxisW = s.w;
+        _lastGraphAxisH = s.h;
+        _lastGraphPxPerUnit = s.pxPerUnit;
         _hasLastGraphAxis = true;
 
-        var items = FunctionGraphBuilder.BuildCoordinateGridElements(_lastGraphAxisX, _lastGraphAxisY, w, h, showNumbers, showGrid);
-        CommitGroupedGraphAddon(items, "Chèn lưới tọa độ Oxy", "● Đã chèn lưới tọa độ Oxy trắng (đã gộp nhóm)");
+        var items = FunctionGraphBuilder.BuildCoordinateGridElements(_lastGraphAxisX, _lastGraphAxisY, s.w, s.h, s.showNumbers, s.showGrid, s.pxPerUnit, s.showAxisNames);
+        _lastGraphElementIds = items.Select(i => i.Id).ToList();
+        CommitGroupedGraphAddon(items, "Chèn lưới tọa độ Oxy", "● Đã chèn lưới tọa độ Oxy");
     }
 
     private void BtnPlotGraphPoint_Click(object sender, RoutedEventArgs e)
@@ -1782,17 +2295,30 @@ public partial class MainWindow : Window
         double mx = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 0;
         double my = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 0;
         string lbl = string.IsNullOrWhiteSpace(TxtGraphPtLabel.Text) ? "M" : TxtGraphPtLabel.Text.Trim();
-        var items = FunctionGraphBuilder.BuildPointMarker(_lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, mx, my, lbl);
+        var items = FunctionGraphBuilder.BuildPointMarker(_lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, mx, my, lbl, "#FF7C3AED", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, $"Đánh dấu điểm {lbl}", $"● Đã đánh dấu điểm {lbl}({mx}; {my})");
+    }
+
+    private void BtnPlotCurvePoint_Click(object sender, RoutedEventArgs e)
+    {
+        string expr = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr)) return;
+        EnsureLastGraphAxis();
+        double mx = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 1.0;
+        string lbl = string.IsNullOrWhiteSpace(TxtGraphPtLabel.Text) ? "M" : TxtGraphPtLabel.Text.Trim();
+        var items = FunctionGraphBuilder.BuildCurvePointMarker(expr, mx, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, lbl, "#FF7C3AED", _lastGraphPxPerUnit);
+        CommitGroupedGraphAddon(items, $"Điểm trên đồ thị {lbl}", $"● Đã đánh dấu {lbl} tại x₀ = {mx} trên đồ thị {expr}");
     }
 
     private void BtnInsertGraphTable_Click(object sender, RoutedEventArgs e)
     {
         string expr = TxtGraphExpr.Text.Trim();
         if (string.IsNullOrWhiteSpace(expr)) return;
+        double a = double.TryParse(TxtGraphParamA?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pa) ? pa : -2;
+        double step = double.TryParse(TxtGraphTableStep?.Text, System.Globalization.CultureInfo.InvariantCulture, out double ps) && ps > 0 ? ps : 1;
         GetViewportCenterWorld(out double wx, out double wy);
-        var items = FunctionGraphBuilder.BuildValueTableElements(expr, -2, 1, 5, wx + 60, wy - 40, InkSurface.CurrentColorHex);
-        CommitGroupedGraphAddon(items, $"Bảng giá trị {expr}", $"● Đã chèn bảng giá trị cho {expr}");
+        var items = FunctionGraphBuilder.BuildValueTableElements(expr, a, step, 5, wx + 60, wy - 40, GetComboTagColor(CmbGraphCol1, "#FF1E40AF"));
+        CommitGroupedGraphAddon(items, $"Bảng giá trị {expr}", $"● Đã chèn bảng giá trị cho {expr} (từ x={a}, bước {step})");
     }
 
     private void BtnPlotTangent_Click(object sender, RoutedEventArgs e)
@@ -1800,9 +2326,10 @@ public partial class MainWindow : Window
         string expr = TxtGraphExpr.Text.Trim();
         if (string.IsNullOrWhiteSpace(expr)) return;
         EnsureLastGraphAxis();
+        var s = ReadGraphSettings();
         double x0 = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 1.0;
-        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
-        var items = FunctionGraphBuilder.BuildTangentLineElements(expr, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
+        var items = FunctionGraphBuilder.BuildTangentLineElements(expr, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange, "#FF059669", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, $"Tiếp tuyến tại x={x0}", $"● Đã vẽ tiếp tuyến của {expr} tại x₀ = {x0}");
     }
 
@@ -1810,7 +2337,7 @@ public partial class MainWindow : Window
     {
         EnsureLastGraphAxis();
         double x0 = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 1.0;
-        var items = FunctionGraphBuilder.BuildAsymptoteElements(true, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        var items = FunctionGraphBuilder.BuildAsymptoteElements(true, x0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, "#FFEA580C", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, $"Tiệm cận đứng x={x0}", $"● Đã vẽ tiệm cận đứng x = {x0}");
     }
 
@@ -1818,8 +2345,28 @@ public partial class MainWindow : Window
     {
         EnsureLastGraphAxis();
         double y0 = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 1.0;
-        var items = FunctionGraphBuilder.BuildAsymptoteElements(false, y0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        var items = FunctionGraphBuilder.BuildAsymptoteElements(false, y0, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, "#FFEA580C", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, $"Tiệm cận ngang y={y0}", $"● Đã vẽ tiệm cận ngang y = {y0}");
+    }
+
+    private void BtnPlotRoots_Click(object sender, RoutedEventArgs e)
+    {
+        string expr1 = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr1)) return;
+        EnsureLastGraphAxis();
+        var s = ReadGraphSettings();
+        double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
+        var items = FunctionGraphBuilder.BuildRootsElements(expr1, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange, "#FF0891B2", _lastGraphPxPerUnit);
+        CommitGroupedGraphAddon(items, "Giao điểm Ox", $"● Đã đánh dấu nghiệm f(x)=0 của {expr1}");
+    }
+
+    private void BtnPlotYIntercept_Click(object sender, RoutedEventArgs e)
+    {
+        string expr1 = TxtGraphExpr.Text.Trim();
+        if (string.IsNullOrWhiteSpace(expr1)) return;
+        EnsureLastGraphAxis();
+        var items = FunctionGraphBuilder.BuildYInterceptElements(expr1, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, "#FF0891B2", _lastGraphPxPerUnit);
+        CommitGroupedGraphAddon(items, "Giao điểm Oy", $"● Đã đánh dấu giao điểm trục tung Oy của {expr1}");
     }
 
     private void BtnPlotIntersections_Click(object sender, RoutedEventArgs e)
@@ -1832,8 +2379,9 @@ public partial class MainWindow : Window
             return;
         }
         EnsureLastGraphAxis();
-        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
-        var items = FunctionGraphBuilder.BuildIntersectionPointsElements(expr1, expr2, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        var s = ReadGraphSettings();
+        double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
+        var items = FunctionGraphBuilder.BuildIntersectionPointsElements(expr1, expr2, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange, "#FF7C3AED", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, "Giao điểm đồ thị", $"● Đã đánh dấu giao điểm giữa {expr1} và {expr2}");
     }
 
@@ -1842,8 +2390,9 @@ public partial class MainWindow : Window
         string expr1 = TxtGraphExpr.Text.Trim();
         if (string.IsNullOrWhiteSpace(expr1)) return;
         EnsureLastGraphAxis();
-        double xRange = double.TryParse(TxtGraphXRange?.Text, System.Globalization.CultureInfo.InvariantCulture, out double xr) ? Math.Clamp(xr, 2, 30) : 6.0;
-        var items = FunctionGraphBuilder.BuildExtremaPointsElements(expr1, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange);
+        var s = ReadGraphSettings();
+        double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
+        var items = FunctionGraphBuilder.BuildExtremaPointsElements(expr1, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, xRange, "#FFDC2626", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, "Cực trị đồ thị", $"● Đã tìm và đánh dấu cực trị của {expr1}");
     }
 
@@ -1852,10 +2401,23 @@ public partial class MainWindow : Window
         string expr1 = TxtGraphExpr.Text.Trim();
         if (string.IsNullOrWhiteSpace(expr1)) return;
         EnsureLastGraphAxis();
-        double a = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double pa) ? pa : 0;
-        double b = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double pb) ? pb : 2;
-        var items = FunctionGraphBuilder.BuildShadedAreaElements(expr1, a, b, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH);
+        double a = double.TryParse(TxtGraphParamA?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pa) ? pa : 0;
+        double b = double.TryParse(TxtGraphParamB?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pb) ? pb : 2;
+        var items = FunctionGraphBuilder.BuildShadedAreaElements(expr1, a, b, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH, "#553B82F6", _lastGraphPxPerUnit);
         CommitGroupedGraphAddon(items, $"Tô tích phân [{a}; {b}]", $"● Đã tô miền diện tích của {expr1} trên [{a}; {b}]");
+    }
+
+    private void BtnPlotGraphSegment_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureLastGraphAxis();
+        double x1 = double.TryParse(TxtGraphPtX.Text, System.Globalization.CultureInfo.InvariantCulture, out double px) ? px : 0;
+        double y1 = double.TryParse(TxtGraphPtY.Text, System.Globalization.CultureInfo.InvariantCulture, out double py) ? py : 0;
+        double x2 = double.TryParse(TxtGraphParamA?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pa) ? pa : 2;
+        double y2 = double.TryParse(TxtGraphParamB?.Text, System.Globalization.CultureInfo.InvariantCulture, out double pb) ? pb : 2;
+        var items = FunctionGraphBuilder.BuildSegmentBetweenPointsElements(
+            x1, y1, x2, y2, _lastGraphAxisX, _lastGraphAxisY, _lastGraphAxisW, _lastGraphAxisH,
+            GetComboTagColor(CmbGraphCol1, "#FF1E40AF"), ChkGraphDashed?.IsChecked == true, _lastGraphPxPerUnit);
+        CommitGroupedGraphAddon(items, "Đoạn nối trên Oxy", $"● Đã vẽ đoạn thẳng nối ({x1}; {y1}) và ({x2}; {y2})");
     }
 
     private void PhysicsDiagramPreset_Click(object sender, RoutedEventArgs e)
@@ -2081,35 +2643,6 @@ public partial class MainWindow : Window
         OpenProjectFile(dlg.FileName);
     }
 
-    private void BtnOpenSample_Click(object sender, RoutedEventArgs e)
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string sampleDir = Path.Combine(baseDir, "samples");
-        if (!Directory.Exists(sampleDir))
-        {
-            // Fallback to workspace samples directory when running in dev mode
-            var devDir = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "samples"));
-            sampleDir = Directory.Exists(devDir) ? devDir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BHTDigitalWhiteboard", "samples");
-        }
-        if (!Directory.Exists(sampleDir) || Directory.GetFiles(sampleDir, "*.bhtwb").Length == 0)
-        {
-            SampleLessonsGenerator.GenerateAllSamples(sampleDir);
-        }
-
-        var dlg = new OpenFileDialog
-        {
-            InitialDirectory = sampleDir,
-            Filter = "Bài giảng mẫu BHT (*.bhtwb)|*.bhtwb|Phiếu PDF mẫu (*.pdf)|*.pdf",
-            Title = "Chọn bài giảng mẫu để trải nghiệm"
-        };
-        if (dlg.ShowDialog() != true) return;
-
-        if (Path.GetExtension(dlg.FileName).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
-            ImportFileAtWorldPoint(dlg.FileName, 60, 60);
-        else
-            OpenProjectFile(dlg.FileName);
-    }
-
     public void OpenProjectFile(string filePath)
     {
         try
@@ -2330,22 +2863,6 @@ public partial class MainWindow : Window
         MarkDirty();
     }
 
-    private void SwitchToSelectMode(IReadOnlyCollection<BoardElement>? selectItems = null)
-    {
-        if (InkSurface.CurrentTool == ActiveTool.Pen && selectItems == null) return;
-        InkSurface.CurrentTool = ActiveTool.Select;
-        SelectLeftToolToggle(ToolSelect);
-        ShowRightPropertiesFor("Select");
-        _canvasController.Selection.Clear();
-        if (selectItems != null)
-        {
-            foreach (var el in selectItems)
-                _canvasController.Selection.SelectedElementIds.Add(el.Id);
-        }
-        UpdateSelectionSizeReadout();
-        InkSurface.RefreshOverlay();
-    }
-
     private void PresetBtn_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         _presetDragStart = e.GetPosition(this);
@@ -2398,8 +2915,7 @@ public partial class MainWindow : Window
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Thả mẫu {name}", cmds));
         InkSurface.RefreshElements();
         MarkDirty();
-        SwitchToSelectMode(items);
-        TxtSaveStatus.Text = $"● Đã thả mẫu {name} (đã gộp nhóm — kéo để di chuyển hoặc bấm 🔓 Tách nhóm)";
+        TxtSaveStatus.Text = $"● Đã thả mẫu {name} (đã gộp nhóm — click để chọn/chỉnh hoặc bấm 🔓 Tách nhóm)";
     }
 
     private void MainWindow_Drop(object sender, DragEventArgs e)
@@ -2882,7 +3398,6 @@ public partial class MainWindow : Window
             PanelAiFollowUp.Visibility = Visibility.Visible;
             InkSurface.RefreshElements();
             MarkDirty();
-            SwitchToSelectMode(resp.DrawnElements);
             TxtSaveStatus.Text = $"● AI đã thực hiện: {resp.ActionSummary}";
         }
     }

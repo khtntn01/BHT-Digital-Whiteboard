@@ -274,6 +274,229 @@ public static class GeometryAndPhysicsDiagramBuilder
         AddLabel(list, "H", H.X - 6, H.Y + 6, 15, "#FFDC2626");
     }
 
+    /// <summary>
+    /// Strict triangle builder for AI: draws ONLY requested vertices, right angle, and optional altitude (never extra clutter).
+    /// </summary>
+    public static List<BoardElement> BuildStrictTriangle(
+        double x, double y, double s, string color, double t,
+        string vTop, string vLeft, string vRight,
+        bool isRightAtTop = false, bool isRightAtLeft = false, bool isRightAtRight = false,
+        bool isIsosceles = false, bool isEquilateral = false,
+        bool drawAltitudeFromTop = false, string? altitudeFootLabel = null)
+    {
+        var list = new List<BoardElement>();
+        Point A, B, C;
+        if (isRightAtTop)
+        {
+            double cx = x + 175 * s, cy = y + 205 * s, rad = 145 * s;
+            B = new Point(cx - rad, cy);
+            C = new Point(cx + rad, cy);
+            double ang = -2.25;
+            A = new Point(cx + rad * Math.Cos(ang), cy + rad * Math.Sin(ang));
+        }
+        else if (isRightAtLeft)
+        {
+            A = new Point(x + 45 * s, y + 40 * s);
+            B = new Point(x + 45 * s, y + 215 * s);
+            C = new Point(x + 300 * s, y + 215 * s);
+        }
+        else if (isRightAtRight)
+        {
+            A = new Point(x + 295 * s, y + 40 * s);
+            B = new Point(x + 45 * s, y + 215 * s);
+            C = new Point(x + 295 * s, y + 215 * s);
+        }
+        else if (isEquilateral)
+        {
+            double side = 220 * s;
+            double h = side * Math.Sqrt(3) * 0.5;
+            B = new Point(x + 40 * s, y + 40 * s + h);
+            C = new Point(B.X + side, B.Y);
+            A = new Point(B.X + side * 0.5, y + 40 * s);
+        }
+        else if (isIsosceles)
+        {
+            A = new Point(x + 150 * s, y + 35 * s);
+            B = new Point(x + 45 * s, y + 235 * s);
+            C = new Point(x + 255 * s, y + 235 * s);
+        }
+        else
+        {
+            A = new Point(x + 115 * s, y + 40 * s);
+            B = new Point(x + 35 * s, y + 225 * s);
+            C = new Point(x + 295 * s, y + 225 * s);
+        }
+
+        AddLine(list, A, B, color, t);
+        AddLine(list, A, C, color, t);
+        AddLine(list, B, C, color, t);
+
+        if (isRightAtTop) AddRightAngleMark(list, A, B, C, 14 * s, color);
+        if (isRightAtLeft) AddRightAngleMark(list, B, A, C, 14 * s, color);
+        if (isRightAtRight) AddRightAngleMark(list, C, A, B, 14 * s, color);
+
+        if (drawAltitudeFromTop && isRightAtTop)
+        {
+            var H = new Point(A.X, B.Y);
+            AddLine(list, A, H, "#FFDC2626", t, dashed: true);
+            AddRightAngleMark(list, H, A, C, 11 * s, "#FFDC2626");
+            if (!string.IsNullOrWhiteSpace(altitudeFootLabel))
+                AddLabel(list, altitudeFootLabel!, H.X - 6, H.Y + 8, 15, "#FFDC2626");
+        }
+        else if (drawAltitudeFromTop)
+        {
+            var H = new Point(A.X, B.Y);
+            AddLine(list, A, H, "#FFDC2626", t, dashed: true);
+            AddRightAngleMark(list, H, A, C, 11 * s, "#FFDC2626");
+            if (!string.IsNullOrWhiteSpace(altitudeFootLabel))
+                AddLabel(list, altitudeFootLabel!, H.X - 6, H.Y + 8, 15, "#FFDC2626");
+        }
+
+        AddLabel(list, vTop, A.X - 6, A.Y - 26, 16, color);
+        AddLabel(list, vLeft, B.X - 20, B.Y + 4, 16, color);
+        AddLabel(list, vRight, C.X + 8, C.Y + 4, 16, color);
+        return list;
+    }
+
+    public enum StrictQuadKind { Trapezoid, RightTrapezoid, Parallelogram, Rhombus, Rectangle, Square }
+
+    public static List<BoardElement> BuildStrictQuad(
+        double x, double y, double s, string color, double t,
+        StrictQuadKind quadKind,
+        string v1, string v2, string v3, string v4,
+        bool includeDiagonals = false, string? centerLabel = null,
+        bool includeAltitude = false, string? altitudeFootLabel = null)
+    {
+        var list = new List<BoardElement>();
+        Point A, B, C, D;
+        switch (quadKind)
+        {
+            case StrictQuadKind.Square:
+                A = new Point(x + 40 * s, y + 40 * s);
+                B = new Point(x + 240 * s, y + 40 * s);
+                C = new Point(x + 240 * s, y + 240 * s);
+                D = new Point(x + 40 * s, y + 240 * s);
+                break;
+            case StrictQuadKind.Rectangle:
+                A = new Point(x + 40 * s, y + 45 * s);
+                B = new Point(x + 300 * s, y + 45 * s);
+                C = new Point(x + 300 * s, y + 205 * s);
+                D = new Point(x + 40 * s, y + 205 * s);
+                break;
+            case StrictQuadKind.Rhombus:
+                A = new Point(x + 170 * s, y + 35 * s);
+                B = new Point(x + 295 * s, y + 145 * s);
+                C = new Point(x + 170 * s, y + 255 * s);
+                D = new Point(x + 45 * s, y + 145 * s);
+                break;
+            case StrictQuadKind.Parallelogram:
+                A = new Point(x + 95 * s, y + 45 * s);
+                B = new Point(x + 315 * s, y + 45 * s);
+                C = new Point(x + 245 * s, y + 205 * s);
+                D = new Point(x + 25 * s, y + 205 * s);
+                break;
+            case StrictQuadKind.RightTrapezoid:
+                A = new Point(x + 40 * s, y + 50 * s);
+                B = new Point(x + 210 * s, y + 50 * s);
+                C = new Point(x + 300 * s, y + 215 * s);
+                D = new Point(x + 40 * s, y + 215 * s);
+                AddRightAngleMark(list, A, B, D, 12 * s, color);
+                AddRightAngleMark(list, D, A, C, 12 * s, color);
+                break;
+            default: // Trapezoid
+                A = new Point(x + 85 * s, y + 50 * s);
+                B = new Point(x + 235 * s, y + 50 * s);
+                C = new Point(x + 305 * s, y + 215 * s);
+                D = new Point(x + 25 * s, y + 215 * s);
+                break;
+        }
+
+        AddLine(list, A, B, color, t);
+        AddLine(list, B, C, color, t);
+        AddLine(list, C, D, color, t);
+        AddLine(list, D, A, color, t);
+
+        if (includeDiagonals || !string.IsNullOrWhiteSpace(centerLabel))
+        {
+            AddLine(list, A, C, "#FF64748B", Math.Max(1.4, t * 0.8), dashed: true);
+            AddLine(list, B, D, "#FF64748B", Math.Max(1.4, t * 0.8), dashed: true);
+            var O = new Point((A.X + C.X) * 0.5, (A.Y + C.Y) * 0.5);
+            if (quadKind == StrictQuadKind.Rhombus || quadKind == StrictQuadKind.Square)
+                AddRightAngleMark(list, O, A, B, 11 * s, "#FFDC2626");
+            if (!string.IsNullOrWhiteSpace(centerLabel))
+                AddLabel(list, centerLabel!, O.X + 6, O.Y + 2, 15, "#FFDC2626");
+        }
+
+        if (includeAltitude)
+        {
+            var H = new Point(A.X, D.Y);
+            AddLine(list, A, H, "#FFDC2626", t, dashed: true);
+            AddRightAngleMark(list, H, A, C, 11 * s, "#FFDC2626");
+            if (!string.IsNullOrWhiteSpace(altitudeFootLabel))
+                AddLabel(list, altitudeFootLabel!, H.X - 6, H.Y + 6, 15, "#FFDC2626");
+        }
+
+        AddLabel(list, v1, A.X - 18, A.Y - 22, 16, color);
+        AddLabel(list, v2, B.X + 6, B.Y - 22, 16, color);
+        AddLabel(list, v3, C.X + 8, C.Y + 2, 16, color);
+        AddLabel(list, v4, D.X - 20, D.Y + 2, 16, color);
+        return list;
+    }
+
+    public static List<BoardElement> BuildStrictCircle(
+        double x, double y, double radiusPx, string color, double t,
+        string? centerLabel = "O", bool showRadius = false,
+        bool drawTangents = false, string outerPointLabel = "M", string tangA = "A", string tangB = "B",
+        bool drawChord = false, string chordA = "A", string chordB = "B")
+    {
+        var list = new List<BoardElement>();
+        double r = Math.Clamp(radiusPx, 35, 280);
+        var circle = new ShapeElement
+        {
+            ShapeKind = ShapeKind.Circle,
+            X = x,
+            Y = y,
+            Width = r * 2,
+            Height = r * 2,
+            StrokeColorHex = color,
+            StrokeThickness = t,
+            ShowCenter = !string.IsNullOrWhiteSpace(centerLabel),
+            CenterLabel = centerLabel ?? "O",
+            ShowRadius = showRadius
+        };
+        list.Add(circle);
+
+        var O = new Point(x + r, y + r);
+        if (drawTangents)
+        {
+            double distOM = r * 2.4;
+            var M = new Point(O.X + distOM, O.Y);
+            double alpha = Math.Acos(r / distOM);
+            var A = new Point(O.X + r * Math.Cos(-alpha), O.Y + r * Math.Sin(-alpha));
+            var B = new Point(O.X + r * Math.Cos(alpha), O.Y + r * Math.Sin(alpha));
+            AddLine(list, M, A, "#FF1D4ED8", t);
+            AddLine(list, M, B, "#FF1D4ED8", t);
+            AddLine(list, O, A, "#FF64748B", Math.Max(1.4, t * 0.8), dashed: true);
+            AddLine(list, O, B, "#FF64748B", Math.Max(1.4, t * 0.8), dashed: true);
+            AddRightAngleMark(list, A, O, M, 10, "#FFDC2626");
+            AddRightAngleMark(list, B, O, M, 10, "#FFDC2626");
+            AddLabel(list, outerPointLabel, M.X + 8, M.Y - 10, 16, "#FF1D4ED8");
+            AddLabel(list, tangA, A.X - 4, A.Y - 24, 16, "#FF1D4ED8");
+            AddLabel(list, tangB, B.X - 4, B.Y + 6, 16, "#FF1D4ED8");
+        }
+        else if (drawChord)
+        {
+            double ang1 = 2.35, ang2 = 0.79;
+            var A = new Point(O.X + r * Math.Cos(ang1), O.Y + r * Math.Sin(ang1));
+            var B = new Point(O.X + r * Math.Cos(ang2), O.Y + r * Math.Sin(ang2));
+            AddLine(list, A, B, "#FF1D4ED8", t);
+            AddLabel(list, chordA, A.X - 20, A.Y + 2, 16, "#FF1D4ED8");
+            AddLabel(list, chordB, B.X + 8, B.Y + 2, 16, "#FF1D4ED8");
+        }
+
+        return list;
+    }
+
     #endregion
 
     #region Extended Physics Diagrams

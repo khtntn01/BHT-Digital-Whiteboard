@@ -17,7 +17,7 @@ public sealed record GitHubReleaseInfo(
 
 public static class GitHubUpdateService
 {
-    public const string CurrentVersion = "1.8.0";
+    public const string CurrentVersion = "1.9.0";
     public const string RepoOwner = "khtntn01";
     public const string RepoName = "BHT-Digital-Whiteboard";
     public static string RepoWebUrl => $"https://github.com/{RepoOwner}/{RepoName}";

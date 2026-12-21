@@ -8,7 +8,7 @@ public sealed class PenPreset
     public string Name { get; set; } = "Bút viết";
     public PenType PenType { get; set; } = PenType.Regular;
     public string ColorHex { get; set; } = "#FF1A1F36";
-    public double Thickness { get; set; } = 3.5;
+    public double Thickness { get; set; } = 1.0;
     public double Opacity { get; set; } = 1.0;
     public bool UsePressure { get; set; } = true;
     public bool UseTilt { get; set; } = true;
@@ -54,10 +54,10 @@ public sealed class AppSettings
 
     public List<PenPreset> FavoritePens { get; set; } = new()
     {
-        new PenPreset { Name = "Bút bi đen", PenType = PenType.Regular, ColorHex = "#FF111827", Thickness = 3.2, Opacity = 1.0 },
-        new PenPreset { Name = "Bút mực xanh", PenType = PenType.Fountain, ColorHex = "#FF1D4ED8", Thickness = 3.6, Opacity = 1.0 },
-        new PenPreset { Name = "Bút bi đỏ", PenType = PenType.Regular, ColorHex = "#FFDC2626", Thickness = 3.8, Opacity = 1.0 },
-        new PenPreset { Name = "Bút mực xanh lá", PenType = PenType.Fountain, ColorHex = "#FF059669", Thickness = 3.5, Opacity = 1.0 },
+        new PenPreset { Name = "Bút bi đen", PenType = PenType.Regular, ColorHex = "#FF111827", Thickness = 1.0, Opacity = 1.0 },
+        new PenPreset { Name = "Bút mực xanh", PenType = PenType.Fountain, ColorHex = "#FF1D4ED8", Thickness = 1.0, Opacity = 1.0 },
+        new PenPreset { Name = "Bút bi đỏ", PenType = PenType.Regular, ColorHex = "#FFDC2626", Thickness = 1.0, Opacity = 1.0 },
+        new PenPreset { Name = "Bút mực xanh lá", PenType = PenType.Fountain, ColorHex = "#FF059669", Thickness = 1.0, Opacity = 1.0 },
         new PenPreset { Name = "Bút highlight vàng", PenType = PenType.Highlighter, ColorHex = "#FFFACC15", Thickness = 18.0, Opacity = 0.42, UsePressure = false },
         new PenPreset { Name = "Bút highlight hồng", PenType = PenType.Highlighter, ColorHex = "#FFF472B6", Thickness = 18.0, Opacity = 0.42, UsePressure = false }
     };

@@ -500,41 +500,123 @@ public sealed class TeachingAssistantService
             return new AiPromptResponse("🧊 Đã vẽ hình hộp / lập phương theo yêu cầu.", drawn, "Vẽ hình hộp 3D");
         }
 
-        // 3. 2D Plane Geometry Problems
-        if (lower.Contains("tam giác") && (lower.Contains("vuông") || lower.Contains("đường cao")))
+        // 3. 2D Plane Geometry Problems (STRICTLY match user vertex names & only draw altitude/diagonals/center if requested!)
+        if (lower.Contains("tam giác") || Regex.IsMatch(trimmed, @"(?:Δ|\\triangle)\s*[A-Z]{3}"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.RightTriangleAltitude, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ ΔABC vuông tại A.", drawn, "Vẽ tam giác vuông & đường cao");
+            var triMatch = Regex.Match(trimmed, @"(?:tam giác|Δ|\\triangle)\s*([A-Z])([A-Z])([A-Z])");
+            string v1 = triMatch.Success ? triMatch.Groups[1].Value : "A";
+            string v2 = triMatch.Success ? triMatch.Groups[2].Value : "B";
+            string v3 = triMatch.Success ? triMatch.Groups[3].Value : "C";
+
+            bool isRight = lower.Contains("vuông");
+            bool isIso = lower.Contains("cân");
+            bool isEq = lower.Contains("đều");
+            var rightAtM = Regex.Match(trimmed, @"vuông\s+tại\s+([A-Z])", RegexOptions.IgnoreCase);
+            string rightV = rightAtM.Success ? rightAtM.Groups[1].Value.ToUpperInvariant() : v1;
+
+            bool isRightTop = isRight && rightV == v1;
+            bool isRightLeft = isRight && rightV == v2;
+            bool isRightRight = isRight && rightV == v3;
+
+            bool wantsAlt = lower.Contains("đường cao");
+            string? altFoot = null;
+            if (wantsAlt)
+            {
+                var altM = Regex.Match(trimmed, @"đường\s+cao\s+[A-Z]([A-Z])", RegexOptions.IgnoreCase);
+                altFoot = altM.Success ? altM.Groups[1].Value.ToUpperInvariant() : "H";
+            }
+
+            // Reorder vertices cleanly if user specified cân tại v2/v3 so apex is top
+            var isoAtM = Regex.Match(trimmed, @"cân\s+tại\s+([A-Z])", RegexOptions.IgnoreCase);
+            string vTop = v1, vLeft = v2, vRight = v3;
+            if (!isRight && isIso && isoAtM.Success)
+            {
+                string apex = isoAtM.Groups[1].Value.ToUpperInvariant();
+                if (apex == v2) { vTop = v2; vLeft = v1; vRight = v3; }
+                else if (apex == v3) { vTop = v3; vLeft = v1; vRight = v2; }
+            }
+
+            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.BuildStrictTriangle(
+                spawnX, spawnY, 1.0, colorHex, 2.4,
+                vTop, vLeft, vRight,
+                isRightAtTop: isRightTop, isRightAtLeft: isRightLeft, isRightAtRight: isRightRight,
+                isIsosceles: isIso, isEquilateral: isEq,
+                drawAltitudeFromTop: wantsAlt, altitudeFootLabel: altFoot));
+            return new AiPromptResponse($"📐 Đã vẽ tam giác {v1}{v2}{v3} đúng theo đề bài.", drawn, $"Vẽ tam giác {v1}{v2}{v3}");
         }
-        if (lower.Contains("tam giác cân") || lower.Contains("tam giác đều"))
+
+        if (lower.Contains("hình thang") || lower.Contains("hình bình hành") || lower.Contains("hình thoi") ||
+            lower.Contains("hình chữ nhật") || lower.Contains("hình vuông"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.IsoscelesTriangle, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ ΔABC theo yêu cầu.", drawn, "Vẽ tam giác cân/đều");
+            var qMatch = Regex.Match(trimmed, @"(?:hình thang(?:\s+vuông)?|hình bình hành|hình thoi|hình chữ nhật|hình vuông)\s*([A-Z])([A-Z])([A-Z])([A-Z])", RegexOptions.IgnoreCase);
+            string v1 = qMatch.Success ? qMatch.Groups[1].Value.ToUpperInvariant() : "A";
+            string v2 = qMatch.Success ? qMatch.Groups[2].Value.ToUpperInvariant() : "B";
+            string v3 = qMatch.Success ? qMatch.Groups[3].Value.ToUpperInvariant() : "C";
+            string v4 = qMatch.Success ? qMatch.Groups[4].Value.ToUpperInvariant() : "D";
+
+            var qKind = lower.Contains("hình vuông") ? GeometryAndPhysicsDiagramBuilder.StrictQuadKind.Square
+                : lower.Contains("hình chữ nhật") ? GeometryAndPhysicsDiagramBuilder.StrictQuadKind.Rectangle
+                : lower.Contains("hình thoi") ? GeometryAndPhysicsDiagramBuilder.StrictQuadKind.Rhombus
+                : lower.Contains("hình bình hành") ? GeometryAndPhysicsDiagramBuilder.StrictQuadKind.Parallelogram
+                : lower.Contains("thang vuông") ? GeometryAndPhysicsDiagramBuilder.StrictQuadKind.RightTrapezoid
+                : GeometryAndPhysicsDiagramBuilder.StrictQuadKind.Trapezoid;
+
+            bool wantsDiag = lower.Contains("đường chéo") || lower.Contains("tâm ") || Regex.IsMatch(lower, @"\bgiao điểm\b");
+            string? centerLbl = null;
+            if (lower.Contains("tâm ") || wantsDiag)
+            {
+                var cMatch = Regex.Match(trimmed, @"tâm\s+([A-Z])", RegexOptions.IgnoreCase);
+                centerLbl = cMatch.Success ? cMatch.Groups[1].Value.ToUpperInvariant() : (lower.Contains("tâm") ? "O" : null);
+            }
+            bool wantsAlt = lower.Contains("đường cao");
+            string? altFoot = wantsAlt
+                ? (Regex.Match(trimmed, @"đường\s+cao\s+[A-Z]([A-Z])", RegexOptions.IgnoreCase) is { Success: true } am ? am.Groups[1].Value.ToUpperInvariant() : "H")
+                : null;
+
+            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.BuildStrictQuad(
+                spawnX, spawnY, 1.0, colorHex, 2.4,
+                qKind, v1, v2, v3, v4,
+                includeDiagonals: wantsDiag, centerLabel: centerLbl,
+                includeAltitude: wantsAlt, altitudeFootLabel: altFoot));
+            return new AiPromptResponse($"📐 Đã vẽ tứ giác {v1}{v2}{v3}{v4} đúng theo đề bài.", drawn, $"Vẽ tứ giác {v1}{v2}{v3}{v4}");
         }
-        if (lower.Contains("hình thang"))
+
+        if (lower.Contains("đường tròn") || lower.Contains("hình tròn"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Trapezoid, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ hình thang ABCD.", drawn, "Vẽ hình thang");
-        }
-        if (lower.Contains("hình bình hành"))
-        {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Parallelogram, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("📐 Đã vẽ hình bình hành ABCD.", drawn, "Vẽ hình bình hành");
-        }
-        if (lower.Contains("hình thoi"))
-        {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Rhombus, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("💎 Đã vẽ hình thoi ABCD.", drawn, "Vẽ hình thoi");
-        }
-        if (lower.Contains("tiếp tuyến"))
-        {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CircleWithTangents, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⭕ Đã vẽ đường tròn (O) và tiếp tuyến theo yêu cầu.", drawn, "Vẽ đường tròn & tiếp tuyến");
-        }
-        if (lower.Contains("dây cung") || (lower.Contains("đường tròn") && lower.Contains("khoảng cách")))
-        {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CircleWithChord, spawnX, spawnY, 1.0, colorHex));
-            return new AiPromptResponse("⭕ Đã vẽ đường tròn (O) và dây cung AB.", drawn, "Vẽ đường tròn & dây cung");
+            var centerM = Regex.Match(trimmed, @"(?:đường tròn|hình tròn)\s*\(([A-Z])(?:[;,]|(?=\)))|tâm\s+([A-Z])", RegexOptions.IgnoreCase);
+            string? centerLabel = centerM.Success
+                ? (!string.IsNullOrEmpty(centerM.Groups[1].Value) ? centerM.Groups[1].Value.ToUpperInvariant() : centerM.Groups[2].Value.ToUpperInvariant())
+                : (lower.Contains("tâm") || lower.Contains("(o)") || lower.Contains("tiếp tuyến") || lower.Contains("dây") ? "O" : null);
+
+            double radiusPx = 100;
+            var rMatch = Regex.Match(lower, @"(?:bán kính|r\s*=)\s*(\d{2,3})");
+            if (rMatch.Success && double.TryParse(rMatch.Groups[1].Value, out double rVal))
+                radiusPx = Math.Clamp(rVal, 35, 280);
+
+            bool drawRadius = lower.Contains("bán kính");
+            bool drawTangents = lower.Contains("tiếp tuyến");
+            bool drawChord = !drawTangents && lower.Contains("dây");
+
+            string outerPt = "M", tangA = "A", tangB = "B", chordA = "A", chordB = "B";
+            if (drawTangents)
+            {
+                var pm = Regex.Match(trimmed, @"(?:điểm|từ)\s+([A-Z])\b");
+                if (pm.Success) outerPt = pm.Groups[1].Value;
+                var tm = Regex.Match(trimmed, @"tiếp tuyến\s+([A-Z])([A-Z])\s*[,và]+\s*([A-Z])([A-Z])", RegexOptions.IgnoreCase);
+                if (tm.Success) { tangA = tm.Groups[2].Value.ToUpperInvariant(); tangB = tm.Groups[4].Value.ToUpperInvariant(); }
+            }
+            if (drawChord)
+            {
+                var cm = Regex.Match(trimmed, @"dây(?:\s+cung)?\s+([A-Z])([A-Z])", RegexOptions.IgnoreCase);
+                if (cm.Success) { chordA = cm.Groups[1].Value.ToUpperInvariant(); chordB = cm.Groups[2].Value.ToUpperInvariant(); }
+            }
+
+            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.BuildStrictCircle(
+                spawnX, spawnY, radiusPx, colorHex, 2.4,
+                centerLabel: centerLabel, showRadius: drawRadius,
+                drawTangents: drawTangents, outerPointLabel: outerPt, tangA: tangA, tangB: tangB,
+                drawChord: drawChord, chordA: chordA, chordB: chordB));
+            return new AiPromptResponse($"⭕ Đã vẽ hình tròn đúng theo đề bài.", drawn, "Vẽ hình tròn");
         }
 
         // 4. Physics Diagram Requests

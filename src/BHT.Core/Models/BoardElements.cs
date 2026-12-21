@@ -52,6 +52,19 @@ public sealed class ShapeElement : BoardElement
     public bool ShowGridNumbers { get; set; } = true;
     public bool IsDashed { get; set; }
 
+    // Type-specific deep geometry & display options
+    public bool ShowCenter { get; set; }
+    public string CenterLabel { get; set; } = "O";
+    public bool ShowRadius { get; set; }
+    public int PolygonSides { get; set; } = 6;
+    public bool ShowGridLines { get; set; }
+    public bool ShowAxisNames { get; set; } = true;
+    public double AxisPixelsPerUnit { get; set; } = 32.0;
+    public bool ShowArrowAtStart { get; set; }
+    public double ArrowHeadSize { get; set; } = 12.0;
+    public string LineDashPattern { get; set; } = "Solid"; // Solid, Dash, Dot, DashDot
+    public double CurveBulge { get; set; } = -0.35;
+
     public override BoardElement Clone(bool newId = false) => new ShapeElement
     {
         Id = newId ? Guid.NewGuid() : Id,
@@ -73,7 +86,18 @@ public sealed class ShapeElement : BoardElement
         ArcStartAngle = ArcStartAngle,
         ArcSweepAngle = ArcSweepAngle,
         ShowGridNumbers = ShowGridNumbers,
-        IsDashed = IsDashed
+        IsDashed = IsDashed,
+        ShowCenter = ShowCenter,
+        CenterLabel = CenterLabel,
+        ShowRadius = ShowRadius,
+        PolygonSides = PolygonSides,
+        ShowGridLines = ShowGridLines,
+        ShowAxisNames = ShowAxisNames,
+        AxisPixelsPerUnit = AxisPixelsPerUnit,
+        ShowArrowAtStart = ShowArrowAtStart,
+        ArrowHeadSize = ArrowHeadSize,
+        LineDashPattern = LineDashPattern,
+        CurveBulge = CurveBulge
     };
 }
 
