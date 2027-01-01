@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,152 +12,173 @@ namespace BHT.Whiteboard;
 
 public partial class CasioCalculatorWindow : Window
 {
-    private sealed record MenuItemDef(CasioMode Mode, string Icon, string Title, string ShortCode);
+    private sealed record MenuItemDef(CasioMode Mode, int Index, string Icon, string Title, string ShortCode, bool OpenSpreadsheet = false);
 
     private static readonly MenuItemDef[] MenuItems =
-    [
-        new(CasioMode.Calculate,    "÷×\n+−",  "1:Calculate (Tính toán)",      "COMP"),
-        new(CasioMode.Complex,      "i ∠",     "2:Complex (Số phức)",          "CMPLX"),
-        new(CasioMode.BaseN,        "2 8\n10 16","3:Base-N (Hệ cơ số)",        "BASE"),
-        new(CasioMode.Matrix,       "[∷]",     "4:Matrix (Ma trận)",           "MAT"),
-        new(CasioMode.Vector,       "↗↙",      "5:Vector (Véctơ 3D)",          "VCT"),
-        new(CasioMode.Statistics,   "▊▋▌",     "6:Statistics (Thống kê)",      "STAT"),
-        new(CasioMode.Distribution, "⩀",       "7:Distribution (Phân phối)",   "DIST"),
-        new(CasioMode.Table,        "⊞",       "8:Table (Bảng giá trị)",       "TABLE"),
-        new(CasioMode.Equation,     "x=y",     "9:Equation/Func (Giải PT/Hệ)", "EQN"),
-        new(CasioMode.Inequality,   "x>0",     "A:Inequality (Bất PT)",        "INEQ"),
-        new(CasioMode.Ratio,        "a:b",     "B:Ratio (Tỉ lệ thức)",         "RATIO"),
-        new(CasioMode.Verify,       "∫ d/x",   "C:Giải tích (∫, d/dx, Σ, SOLVE)", "CALC")
-    ];
+    {
+        new(CasioMode.Calculate,    1, "÷×\n+−",   "1: Calculate (Tính toán)",      "COMP"),
+        new(CasioMode.Complex,      2, "i ∠",      "2: Complex (Số phức)",          "CMPLX"),
+        new(CasioMode.BaseN,        3, "2 8\n10 16", "3: Base-N (Hệ cơ số)",        "BASE"),
+        new(CasioMode.Matrix,       4, "[∷]",      "4: Matrix (Ma trận 2x2, 3x3)",  "MAT"),
+        new(CasioMode.Vector,       5, "↗↙",       "5: Vector (Véctơ 2D/3D)",       "VCT"),
+        new(CasioMode.Statistics,   6, "▊▋▌",      "6: Statistics (1 & 2 biến)",    "STAT"),
+        new(CasioMode.Distribution, 7, "⩀",        "7: Distribution (Phân phối)",   "DIST"),
+        new(CasioMode.Verify,       8, "⊞ A1",     "8: Spreadsheet (Bảng tính)",    "SPREAD", true),
+        new(CasioMode.Table,        9, "f(x)",     "9: Table (Bảng giá trị)",       "TABLE"),
+        new(CasioMode.Equation,    10, "x=y",      "A: Equation (PT 2-4, Hệ 2-4)",  "EQN"),
+        new(CasioMode.Inequality,  11, "x>0",      "B: Inequality (BPT bậc 2-3)",   "INEQ"),
+        new(CasioMode.Ratio,       12, "a:b",      "C: Ratio (Tỉ lệ thức)",         "RATIO")
+    };
 
     private readonly Action<string>? _onPasteToBoard;
     private readonly Dictionary<string, double> _vars = new(StringComparer.OrdinalIgnoreCase)
     {
         ["A"] = 0, ["B"] = 0, ["C"] = 0, ["D"] = 0, ["E"] = 0, ["F"] = 0, ["X"] = 0, ["Y"] = 0, ["M"] = 0
     };
+    private readonly List<(string Expr, double Val, string Display)> _history = new();
 
+    private int _historyCursor = -1;
+    private bool _shift;
+    private bool _alpha;
+    private bool _stoPending;
     private bool _isDegreeMode = true;
-    private bool _shiftActive;
-    private bool _alphaActive;
-    private bool _showFraction;
-    private double _ansValue;
-    private double _lastNumericResult;
-    private bool _justEvaluated;
-
-    private CasioMode _currentMode = CasioMode.Calculate;
+    private int _sdCycle; // 0=decimal, 1=improper frac, 2=mixed frac, 3=DMS, 4=ENG
+    private double _lastAns;
+    private double _preAns;
+    private string _lastModeOutput = string.Empty;
     private bool _inMenuGrid;
-    private int _menuCursorIndex;
-    private string _lastModeReport = "";
+    private CasioMode _currentMode = CasioMode.Calculate;
 
     public CasioCalculatorWindow(Action<string>? onPasteToBoard = null)
     {
         InitializeComponent();
         _onPasteToBoard = onPasteToBoard;
-        BuildMenuIconGrid();
+        BuildMenuGrid();
         Loaded += (_, _) =>
         {
             DockToOwnerRight();
             TxtExpression.Focus();
+            UpdateStatusBar();
         };
     }
 
     public void DockToOwnerRight()
     {
-        var area = SystemParameters.WorkArea;
-        if (Owner != null && Owner.WindowState != WindowState.Minimized)
-        {
-            double ownerLeft = Owner.WindowState == WindowState.Maximized ? area.Left : Owner.Left;
-            double ownerTop = Owner.WindowState == WindowState.Maximized ? area.Top : Owner.Top;
-            double ownerWidth = Owner.WindowState == WindowState.Maximized ? area.Width : Owner.ActualWidth;
-            double ownerHeight = Owner.WindowState == WindowState.Maximized ? area.Height : Owner.ActualHeight;
+        if (Owner == null) return;
+        double ownerRight = Owner.WindowState == WindowState.Maximized
+            ? SystemParameters.WorkArea.Right
+            : Owner.Left + Owner.Width;
+        double ownerTop = Owner.WindowState == WindowState.Maximized
+            ? SystemParameters.WorkArea.Top + 72
+            : Owner.Top + 78;
 
-            Left = Math.Clamp(ownerLeft + ownerWidth - Width - 18, area.Left, area.Right - Width);
-            Top = Math.Clamp(ownerTop + Math.Max(70, (ownerHeight - Height) * 0.45), area.Top, area.Bottom - Height);
-        }
-        else
-        {
-            Left = area.Right - Width - 20;
-            Top = area.Top + 70;
-        }
+        Left = Math.Max(16, ownerRight - Width - 22);
+        Top = Math.Max(16, ownerTop);
     }
 
-    private void Body_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void Chrome_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed && e.OriginalSource is not TextBox)
-            DragMove();
+        if (e.ButtonState == MouseButtonState.Pressed) DragMove();
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Hide();
-
-    private void UpdateIndicators()
-    {
-        IndShift.Visibility = _shiftActive ? Visibility.Visible : Visibility.Collapsed;
-        IndAlpha.Visibility = _alphaActive ? Visibility.Visible : Visibility.Collapsed;
-        TxtLcdAngle.Text = _isDegreeMode ? "D" : "R";
-        TxtLcdStatus.Text = $"Ans={CasioMathEvaluator.FormatResult(_ansValue)}  M={CasioMathEvaluator.FormatResult(_vars["M"])}";
-    }
-
-    private void ClearModifiers()
-    {
-        _shiftActive = false;
-        _alphaActive = false;
-        UpdateIndicators();
-    }
+    private void BtnMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void BtnShift_Click(object sender, RoutedEventArgs e)
     {
-        _shiftActive = !_shiftActive;
-        if (_shiftActive) _alphaActive = false;
-        UpdateIndicators();
+        _shift = !_shift;
+        if (_shift) _alpha = false;
+        UpdateStatusBar();
     }
 
     private void BtnAlpha_Click(object sender, RoutedEventArgs e)
     {
-        _alphaActive = !_alphaActive;
-        if (_alphaActive) _shiftActive = false;
-        UpdateIndicators();
+        _alpha = !_alpha;
+        if (_alpha) _shift = false;
+        UpdateStatusBar();
     }
 
     private void BtnAngleMode_Click(object sender, RoutedEventArgs e)
     {
         _isDegreeMode = !_isDegreeMode;
-        UpdateIndicators();
+        UpdateStatusBar();
         if (!_inMenuGrid && _currentMode == CasioMode.Calculate && !string.IsNullOrWhiteSpace(TxtExpression.Text))
             EvaluateCalculateExpression();
     }
 
-    #region Authentic ClassWiz MENU Icon Grid
-
-    private void BuildMenuIconGrid()
+    private void UpdateStatusBar()
     {
-        MenuIconGrid.Children.Clear();
-        for (int i = 0; i < MenuItems.Length; i++)
+        IndShift.Visibility = _shift ? Visibility.Visible : Visibility.Collapsed;
+        IndAlpha.Visibility = _alpha ? Visibility.Visible : Visibility.Collapsed;
+        IndSto.Visibility = _stoPending ? Visibility.Visible : Visibility.Collapsed;
+        IndMem.Visibility = Math.Abs(_vars["M"]) > 1e-12 ? Visibility.Visible : Visibility.Collapsed;
+        BtnAngleMode.Content = _isDegreeMode ? "D" : "R";
+
+        string nonZeroVars = string.Join(" ", _vars
+            .Where(kv => Math.Abs(kv.Value) > 1e-12)
+            .Select(kv => $"{kv.Key}={CasioMathEvaluator.FormatResult(kv.Value)}"));
+        TxtVarsFooter.Text = $"Ans={CasioMathEvaluator.FormatResult(_lastAns)}" +
+                             (string.IsNullOrEmpty(nonZeroVars) ? " | M=0 | SHIFT/ALPHA/OPTN" : $" | {nonZeroVars}");
+    }
+
+    private void ClearModifiers()
+    {
+        _shift = false;
+        _alpha = false;
+        UpdateStatusBar();
+    }
+
+    private void InsertToken(string token)
+    {
+        _stoPending = false;
+        if (_currentMode != CasioMode.Calculate || LcdModeView.Visibility == Visibility.Visible)
+            EnterMenuItem(MenuItems[0]);
+
+        int caret = TxtExpression.CaretIndex;
+        string txt = TxtExpression.Text ?? string.Empty;
+        TxtExpression.Text = txt.Insert(caret, token);
+        TxtExpression.CaretIndex = caret + token.Length;
+        TxtExpression.Focus();
+    }
+
+    private void BuildMenuGrid()
+    {
+        MenuGridPanel.Children.Clear();
+        foreach (var item in MenuItems)
         {
-            int idx = i;
-            var item = MenuItems[i];
             var btn = new Button
             {
-                Style = (Style)FindResource("MenuTileBtn"),
-                Content = new TextBlock
-                {
-                    Text = item.Icon,
-                    FontSize = 10,
-                    FontWeight = FontWeights.Bold,
-                    FontFamily = new FontFamily("Consolas"),
-                    TextAlignment = TextAlignment.Center,
-                    Foreground = idx == _menuCursorIndex ? new SolidColorBrush(Color.FromRgb(216, 228, 212)) : new SolidColorBrush(Color.FromRgb(15, 23, 42))
-                },
-                Background = idx == _menuCursorIndex ? new SolidColorBrush(Color.FromRgb(15, 23, 42)) : Brushes.Transparent,
-                ToolTip = item.Title
+                Margin = new Thickness(2),
+                Padding = new Thickness(3),
+                Background = new SolidColorBrush(Color.FromRgb(203, 213, 194)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(71, 85, 105)),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                Tag = item
             };
-            btn.Click += (_, _) =>
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            stack.Children.Add(new TextBlock
             {
-                _menuCursorIndex = idx;
-                EnterMode(item.Mode);
-            };
-            MenuIconGrid.Children.Add(btn);
+                Text = item.Icon,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.Black,
+                TextAlignment = TextAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = item.ShortCode,
+                FontSize = 8.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            btn.Content = stack;
+            btn.MouseEnter += (_, _) => TxtMenuSelectionName.Text = item.Title;
+            btn.Click += (_, _) => EnterMenuItem(item);
+            MenuGridPanel.Children.Add(btn);
         }
-        TxtMenuSelectedTitle.Text = MenuItems[_menuCursorIndex].Title;
     }
 
     private void BtnMenu_Click(object sender, RoutedEventArgs e)
@@ -169,130 +190,583 @@ public partial class CasioCalculatorWindow : Window
             LcdCalcView.Visibility = Visibility.Collapsed;
             LcdModeView.Visibility = Visibility.Collapsed;
             LcdMenuView.Visibility = Visibility.Visible;
-            TxtLcdModeName.Text = "MENU";
-            BuildMenuIconGrid();
+            TxtModeBadge.Text = "MENU";
         }
         else
         {
-            EnterMode(_currentMode);
+            EnterMenuItem(MenuItems[0]);
         }
     }
 
-    private void BtnNav_Click(object sender, RoutedEventArgs e)
+    private void BtnOnReset_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button b || b.Tag is not string dir) return;
-        if (_inMenuGrid)
-        {
-            _menuCursorIndex = dir switch
-            {
-                "Left" => (_menuCursorIndex + MenuItems.Length - 1) % MenuItems.Length,
-                "Right" => (_menuCursorIndex + 1) % MenuItems.Length,
-                "Up" => (_menuCursorIndex + MenuItems.Length - 4) % MenuItems.Length,
-                "Down" => (_menuCursorIndex + 4) % MenuItems.Length,
-                _ => _menuCursorIndex
-            };
-            BuildMenuIconGrid();
-            return;
-        }
-
-        if (_currentMode == CasioMode.Calculate)
-        {
-            int caret = TxtExpression.CaretIndex;
-            if (dir == "Left" && caret > 0) TxtExpression.CaretIndex = caret - 1;
-            else if (dir == "Right" && caret < TxtExpression.Text.Length) TxtExpression.CaretIndex = caret + 1;
-            TxtExpression.Focus();
-        }
+        ClearModifiers();
+        _stoPending = false;
+        EnterMenuItem(MenuItems[0]);
     }
 
-    private void EnterMode(CasioMode mode)
+    private void EnterMenuItem(MenuItemDef item)
     {
-        _currentMode = mode;
         _inMenuGrid = false;
-        _lastModeReport = "";
+        _currentMode = item.Mode;
+        TxtModeBadge.Text = item.ShortCode;
+
         LcdMenuView.Visibility = Visibility.Collapsed;
-
-        var meta = MenuItems.First(m => m.Mode == mode);
-        TxtLcdModeName.Text = meta.ShortCode;
-        _menuCursorIndex = Array.IndexOf(MenuItems, meta);
-
-        if (mode == CasioMode.Calculate)
+        if (item.Mode == CasioMode.Calculate)
         {
             LcdModeView.Visibility = Visibility.Collapsed;
             LcdCalcView.Visibility = Visibility.Visible;
             TxtExpression.Focus();
-            return;
-        }
-
-        LcdCalcView.Visibility = Visibility.Collapsed;
-        LcdModeView.Visibility = Visibility.Visible;
-        BuildModePanel(mode);
-    }
-
-    #endregion
-
-    #region Calculate Keypad Handlers
-
-    private void InsertToken(string token)
-    {
-        if (_inMenuGrid) return;
-        if (_currentMode != CasioMode.Calculate) return;
-
-        if (_justEvaluated)
-        {
-            bool cont = token is "+" or "-" or "×" or "÷" or "^" or "^2" or "^3" or "^-1" or "!" or "%";
-            TxtExpression.Text = cont ? "Ans" + token : token;
-            _justEvaluated = false;
         }
         else
         {
-            int caret = TxtExpression.CaretIndex;
-            TxtExpression.Text = (TxtExpression.Text ?? "").Insert(caret, token);
-            TxtExpression.CaretIndex = caret + token.Length;
+            LcdCalcView.Visibility = Visibility.Collapsed;
+            LcdModeView.Visibility = Visibility.Visible;
+            BuildModePanel(item.Mode, item.OpenSpreadsheet);
         }
-        TxtExpression.Focus();
-        TxtExpression.CaretIndex = TxtExpression.Text.Length;
     }
 
-    private void BtnToken_Click(object sender, RoutedEventArgs e)
+    private void ShowSubPanel(string badge, Action<StackPanel> builder)
     {
-        if (sender is not Button b || b.Tag is not string token) return;
-        if (_inMenuGrid && int.TryParse(token, out int digit) && digit >= 1 && digit <= 9)
+        _inMenuGrid = false;
+        TxtModeBadge.Text = badge;
+        LcdMenuView.Visibility = Visibility.Collapsed;
+        LcdCalcView.Visibility = Visibility.Collapsed;
+        LcdModeView.Visibility = Visibility.Visible;
+        ModePanelHost.Children.Clear();
+
+        var headerBack = CasioCalculatorModesHelper.Row(
+            CasioCalculatorModesHelper.MiniChip("← Quay lại màn hình tính", (_, _) => EnterMenuItem(MenuItems[0])));
+        ModePanelHost.Children.Add(headerBack);
+        builder(ModePanelHost);
+    }
+
+    private void BuildModePanel(CasioMode mode, bool spreadsheet)
+    {
+        ModePanelHost.Children.Clear();
+        Action<string> onOut = text =>
         {
-            EnterMode(MenuItems[digit - 1].Mode);
+            _lastModeOutput = text;
+            TxtResult.Text = text.Split('\n')[0];
+        };
+
+        if (spreadsheet)
+        {
+            CasioCalculatorModesHelper.BuildSpreadsheetPanel(ModePanelHost, _isDegreeMode, onOut);
             return;
         }
-        ClearModifiers();
-        InsertToken(token);
+
+        switch (mode)
+        {
+            case CasioMode.Complex: CasioCalculatorModesHelper.BuildComplexPanel(ModePanelHost, _isDegreeMode, onOut); break;
+            case CasioMode.BaseN: CasioCalculatorModesHelper.BuildBaseNPanel(ModePanelHost, onOut); break;
+            case CasioMode.Matrix: CasioCalculatorModesHelper.BuildMatrixPanel(ModePanelHost, onOut); break;
+            case CasioMode.Vector: CasioCalculatorModesHelper.BuildVectorPanel(ModePanelHost, _isDegreeMode, onOut); break;
+            case CasioMode.Statistics: CasioCalculatorModesHelper.BuildStatisticsPanel(ModePanelHost, onOut); break;
+            case CasioMode.Distribution: CasioCalculatorModesHelper.BuildDistributionPanel(ModePanelHost, onOut); break;
+            case CasioMode.Table: CasioCalculatorModesHelper.BuildTablePanel(ModePanelHost, _isDegreeMode, onOut); break;
+            case CasioMode.Equation: CasioCalculatorModesHelper.BuildEquationPanel(ModePanelHost, onOut); break;
+            case CasioMode.Inequality: CasioCalculatorModesHelper.BuildInequalityPanel(ModePanelHost, onOut); break;
+            case CasioMode.Ratio: CasioCalculatorModesHelper.BuildRatioPanel(ModePanelHost, onOut); break;
+        }
     }
 
-    private void BtnShiftKey_Click(object sender, RoutedEventArgs e)
+    private void BtnOptn_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button b || b.Tag is not string raw) return;
-        var parts = raw.Split('|');
-        string chosen = (_shiftActive && parts.Length > 1) ? parts[1] : parts[0];
         ClearModifiers();
-        InsertToken(chosen);
+        ShowSubPanel("OPTN", root =>
+        {
+            root.Children.Add(CasioCalculatorModesHelper.Header("OPTN — Lệnh mở rộng fx-580VN X"));
+            root.Children.Add(CasioCalculatorModesHelper.Lbl("1. Hàm Hyperbolic (chèn vào màn hình tính):"));
+            root.Children.Add(CasioCalculatorModesHelper.Row(
+                CasioCalculatorModesHelper.MiniChip("sinh(", (_, _) => InsertToken("sinh(")),
+                CasioCalculatorModesHelper.MiniChip("cosh(", (_, _) => InsertToken("cosh(")),
+                CasioCalculatorModesHelper.MiniChip("tanh(", (_, _) => InsertToken("tanh(")),
+                CasioCalculatorModesHelper.MiniChip("asinh(", (_, _) => InsertToken("asinh(")),
+                CasioCalculatorModesHelper.MiniChip("acosh(", (_, _) => InsertToken("acosh(")),
+                CasioCalculatorModesHelper.MiniChip("atanh(", (_, _) => InsertToken("atanh("))));
+
+            root.Children.Add(CasioCalculatorModesHelper.Lbl("2. Công cụ nhanh:"));
+            root.Children.Add(CasioCalculatorModesHelper.Row(
+                CasioCalculatorModesHelper.ActionBtn("✓ Verify (Đúng/Sai)", (_, _) => OpenVerifyPanel()),
+                CasioCalculatorModesHelper.ActionBtn("∫ d/dx Σ SOLVE", (_, _) => OpenCalculusPanel()),
+                CasioCalculatorModesHelper.ActionBtn("CONST Vật lý", (_, _) => OpenConstantsPanel()),
+                CasioCalculatorModesHelper.ActionBtn("CONV Đổi đơn vị", (_, _) => OpenConversionsPanel())));
+
+            root.Children.Add(CasioCalculatorModesHelper.Lbl("3. Định dạng Ans hiện tại:"));
+            root.Children.Add(CasioCalculatorModesHelper.Row(
+                CasioCalculatorModesHelper.MiniChip("Hỗn số (a b/c)", (_, _) =>
+                {
+                    EnterMenuItem(MenuItems[0]);
+                    TxtResult.Text = CasioClassWizExtended.ToMixedFractionString(_lastAns);
+                    TxtCalcHint.Text = "Mixed fraction (a b/c)";
+                }),
+                CasioCalculatorModesHelper.MiniChip("Phân số (d/c)", (_, _) =>
+                {
+                    EnterMenuItem(MenuItems[0]);
+                    TxtResult.Text = CasioClassWizEngine.ToFractionString(_lastAns);
+                    TxtCalcHint.Text = "Improper fraction (d/c)";
+                }),
+                CasioCalculatorModesHelper.MiniChip("Độ ° ' \"", (_, _) =>
+                {
+                    EnterMenuItem(MenuItems[0]);
+                    TxtResult.Text = CasioClassWizEngine.ToDmsString(_lastAns);
+                    TxtCalcHint.Text = "DMS";
+                }),
+                CasioCalculatorModesHelper.MiniChip("Kỹ thuật (ENG)", (_, _) =>
+                {
+                    EnterMenuItem(MenuItems[0]);
+                    TxtResult.Text = CasioClassWizExtended.ToEngineeringString(_lastAns);
+                    TxtCalcHint.Text = "Engineering notation";
+                })));
+        });
     }
 
-    private void BtnAlphaKey_Click(object sender, RoutedEventArgs e)
+    private void OpenVerifyPanel() => ShowSubPanel("VERIFY", root =>
+        CasioCalculatorModesHelper.BuildVerifyPanel(root, _isDegreeMode, _lastAns, _vars, s => _lastModeOutput = s));
+
+    private void OpenCalculusPanel() => ShowSubPanel("CALC+", root =>
+        CasioCalculatorModesHelper.BuildCalculusPanel(root, _isDegreeMode, s => _lastModeOutput = s));
+
+    private void OpenConstantsPanel() => ShowSubPanel("CONST", root =>
     {
-        if (sender is not Button b || b.Tag is not string raw) return;
-        var parts = raw.Split('|');
-        string chosen = (_alphaActive && parts.Length > 1) ? parts[1] : parts[0];
+        root.Children.Add(CasioCalculatorModesHelper.Header("CONST 01–20: Hằng số Vật lý & Hóa học"));
+        var wrap = new WrapPanel();
+        foreach (var c in CasioClassWizExtended.PhysicsConstants)
+        {
+            var btn = new Button
+            {
+                Content = $"{c.Code:00}: {c.Symbol} ({c.Unit})",
+                Margin = new Thickness(0, 2, 4, 2),
+                Padding = new Thickness(6, 3, 6, 3),
+                FontSize = 10,
+                Background = Brushes.White,
+                BorderBrush = Brushes.SlateGray,
+                ToolTip = $"{c.Name} = {c.Value:G8} {c.Unit}"
+            };
+            btn.Click += (_, _) =>
+            {
+                InsertToken(c.Value.ToString("G10", System.Globalization.CultureInfo.InvariantCulture));
+                TxtCalcHint.Text = $"{c.Symbol}: {c.Name} ({c.Unit})";
+            };
+            wrap.Children.Add(btn);
+        }
+        root.Children.Add(wrap);
+    });
+
+    private void OpenConversionsPanel() => ShowSubPanel("CONV", root =>
+    {
+        root.Children.Add(CasioCalculatorModesHelper.Header("CONV 01–18: Chuyển đổi đơn vị"));
+        var inp = CasioCalculatorModesHelper.Box(CasioMathEvaluator.FormatResult(_lastAns), 85);
+        var outTb = CasioCalculatorModesHelper.OutputBox();
+        root.Children.Add(CasioCalculatorModesHelper.Row(CasioCalculatorModesHelper.Lbl("Giá trị nguồn:"), inp));
+
+        var wrap = new WrapPanel();
+        foreach (var cv in CasioClassWizExtended.UnitConversions)
+        {
+            var btn = CasioCalculatorModesHelper.MiniChip(cv.Label, (_, _) =>
+            {
+                try
+                {
+                    double v = CasioCalculatorModesHelper.Num(inp);
+                    double res = cv.Convert(v);
+                    string line = $"{CasioMathEvaluator.FormatResult(v)} {cv.FromUnit} = {CasioMathEvaluator.FormatResult(res)} {cv.ToUnit}";
+                    outTb.Text = line;
+                    _lastAns = res;
+                    _lastModeOutput = line;
+                    UpdateStatusBar();
+                }
+                catch (Exception ex) { outTb.Text = ex.Message; }
+            });
+            wrap.Children.Add(btn);
+        }
+        root.Children.Add(wrap);
+        root.Children.Add(outTb);
+    });
+
+    private void OpenResetPanel() => ShowSubPanel("RESET", root =>
+    {
+        root.Children.Add(CasioCalculatorModesHelper.Header("RESET — Khởi tạo lại dữ liệu máy tính"));
+        root.Children.Add(CasioCalculatorModesHelper.Row(
+            CasioCalculatorModesHelper.ActionBtn("Xóa biến nhớ (A–M = 0)", (_, _) =>
+            {
+                foreach (var k in _vars.Keys.ToList()) _vars[k] = 0;
+                EnterMenuItem(MenuItems[0]);
+                TxtCalcHint.Text = "Đã đặt lại A–F, X, Y, M = 0";
+                UpdateStatusBar();
+            }),
+            CasioCalculatorModesHelper.ActionBtn("Xóa tất cả (Reset All)", (_, _) =>
+            {
+                foreach (var k in _vars.Keys.ToList()) _vars[k] = 0;
+                _lastAns = 0; _preAns = 0;
+                _history.Clear(); _historyCursor = -1;
+                TxtExpression.Text = string.Empty;
+                TxtResult.Text = "0";
+                TxtCalcHint.Text = "Reset All complete";
+                EnterMenuItem(MenuItems[0]);
+                UpdateStatusBar();
+            })));
+    });
+
+    private void BtnCalcSolve_Click(object sender, RoutedEventArgs e)
+    {
+        bool s = _shift, a = _alpha;
         ClearModifiers();
-        InsertToken(chosen);
+        if (a) { InsertToken("="); return; }
+
+        if (s)
+        {
+            // SOLVE current expression (or open Solve panel)
+            string expr = TxtExpression.Text.Trim();
+            if (!string.IsNullOrEmpty(expr))
+            {
+                ShowSubPanel("SOLVE", root =>
+                {
+                    root.Children.Add(CasioCalculatorModesHelper.Header("SHIFT+CALC (SOLVE): Giải phương trình tìm X"));
+                    var eqBox = CasioCalculatorModesHelper.Box(expr, 215);
+                    var x0Box = CasioCalculatorModesHelper.Box("1", 60);
+                    var outTb = CasioCalculatorModesHelper.OutputBox();
+                    root.Children.Add(CasioCalculatorModesHelper.Row(CasioCalculatorModesHelper.Lbl("PT:"), eqBox));
+                    root.Children.Add(CasioCalculatorModesHelper.Row(CasioCalculatorModesHelper.Lbl("Giá trị đầu x₀:"), x0Box));
+                    root.Children.Add(CasioCalculatorModesHelper.ActionBtn("Giải SOLVE (=)", (_, _) =>
+                    {
+                        try
+                        {
+                            double x = CasioClassWizEngine.SolveRoot(eqBox.Text, CasioCalculatorModesHelper.Num(x0Box), _isDegreeMode);
+                            _vars["X"] = x;
+                            _lastAns = x;
+                            string r = $"X = {CasioMathEvaluator.FormatResult(x)}   (L−R = 0)";
+                            outTb.Text = r;
+                            _lastModeOutput = r;
+                            UpdateStatusBar();
+                        }
+                        catch (Exception ex) { outTb.Text = ex.Message; }
+                    }));
+                    root.Children.Add(outTb);
+                });
+                return;
+            }
+            OpenCalculusPanel();
+            return;
+        }
+
+        // CALC: prompt variables used in expression (A..F,X,Y,M)
+        string calcExpr = TxtExpression.Text.Trim();
+        if (string.IsNullOrEmpty(calcExpr))
+        {
+            OpenCalculusPanel();
+            return;
+        }
+
+        ShowSubPanel("CALC", root =>
+        {
+            root.Children.Add(CasioCalculatorModesHelper.Header($"CALC: Tính giá trị  {calcExpr}"));
+            var inputs = new Dictionary<string, TextBox>(StringComparer.OrdinalIgnoreCase);
+            foreach (var vName in new[] { "X", "Y", "A", "B", "C", "D", "E", "F", "M" })
+            {
+                if (Regex.IsMatch(calcExpr, $@"\b{vName}\b", RegexOptions.IgnoreCase) || vName == "X")
+                {
+                    var tb = CasioCalculatorModesHelper.Box(CasioMathEvaluator.FormatResult(_vars[vName]), 72);
+                    inputs[vName] = tb;
+                    root.Children.Add(CasioCalculatorModesHelper.Row(CasioCalculatorModesHelper.Lbl($"{vName} =", 32), tb));
+                }
+            }
+            var outTb = CasioCalculatorModesHelper.OutputBox();
+            root.Children.Add(CasioCalculatorModesHelper.ActionBtn("Tính CALC (=)", (_, _) =>
+            {
+                try
+                {
+                    foreach (var kv in inputs)
+                        _vars[kv.Key] = CasioCalculatorModesHelper.Num(kv.Value);
+                    double val = CasioMathEvaluator.Evaluate(calcExpr, _isDegreeMode, _lastAns, _vars);
+                    _preAns = _lastAns;
+                    _lastAns = val;
+                    string r = $"Kết quả = {CasioMathEvaluator.FormatResult(val)}";
+                    outTb.Text = r;
+                    _lastModeOutput = r;
+                    UpdateStatusBar();
+                }
+                catch (Exception ex) { outTb.Text = ex.Message; }
+            }));
+            root.Children.Add(outTb);
+        });
+    }
+
+    private void BtnCalculusKey_Click(object sender, RoutedEventArgs e)
+    {
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+        if (a) InsertToken("sum(x, 1, 10)");
+        else if (s) InsertToken("diff(x^2, 3)");
+        else InsertToken("int(x^2, 0, 3)");
+    }
+
+    private void BtnVarXKey_Click(object sender, RoutedEventArgs e)
+    {
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+        if (s) { OpenVerifyPanel(); return; }
+        InsertToken(a ? "x" : "x");
+    }
+
+    private void BtnSciKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string tag) return;
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+
+        // Check if STO is active: STO + variable key A..F, X, Y, M!
+        if (_stoPending)
+        {
+            string? varTarget = tag switch
+            {
+                "NEG_A" => "A",
+                "DMS_B" => "B",
+                "INV_C" => "C",
+                "SIN_D" => "D",
+                "COS_E" => "E",
+                "TAN_F" => "F",
+                "LPAREN_X" => "X",
+                "RPAREN_Y" => "Y",
+                "SD_M" => "M",
+                _ => null
+            };
+            if (varTarget != null)
+            {
+                EvaluateIfDirty();
+                _vars[varTarget] = _lastAns;
+                _stoPending = false;
+                TxtCalcHint.Text = $"Đã lưu {varTarget} ← {CasioMathEvaluator.FormatResult(_lastAns)}";
+                UpdateStatusBar();
+                return;
+            }
+            _stoPending = false;
+            UpdateStatusBar();
+        }
+
+        switch (tag)
+        {
+            case "FRAC":
+                if (s) { TxtResult.Text = CasioClassWizExtended.ToMixedFractionString(_lastAns); TxtCalcHint.Text = "d/c ⇔ a b/c"; }
+                else InsertToken("/");
+                break;
+            case "SQRT":
+                InsertToken(s ? "cbrt(" : "sqrt(");
+                break;
+            case "SQ":
+                if (a) { EnterMenuItem(MenuItems[2]); break; }
+                InsertToken(s ? "^3" : "^2");
+                break;
+            case "POW":
+                if (a) { EnterMenuItem(MenuItems[2]); break; }
+                InsertToken(s ? "root(" : "^");
+                break;
+            case "LOGB":
+                if (a) { EnterMenuItem(MenuItems[2]); break; }
+                InsertToken(s ? "10^(" : "log(");
+                break;
+            case "LN":
+                if (a) { EnterMenuItem(MenuItems[2]); break; }
+                InsertToken(s ? "exp(" : "ln(");
+                break;
+            case "NEG_A":
+                if (a) InsertToken("A");
+                else if (s) InsertToken("logb(");
+                else InsertToken("-");
+                break;
+            case "DMS_B":
+                if (a) { InsertToken("B"); break; }
+                if (s)
+                {
+                    EvaluateIfDirty();
+                    long iv = (long)Math.Round(_lastAns);
+                    TxtResult.Text = CasioClassWizEngine.PrimeFactorize(iv);
+                    TxtCalcHint.Text = $"FACT({iv})";
+                    break;
+                }
+                EvaluateIfDirty();
+                TxtResult.Text = CasioClassWizEngine.ToDmsString(_lastAns);
+                TxtCalcHint.Text = "Độ ° Phút ' Giây \"";
+                break;
+            case "INV_C":
+                if (a) InsertToken("C");
+                else if (s) InsertToken("!");
+                else InsertToken("^(-1)");
+                break;
+            case "SIN_D":
+                InsertToken(a ? "D" : (s ? "asin(" : "sin("));
+                break;
+            case "COS_E":
+                InsertToken(a ? "E" : (s ? "acos(" : "cos("));
+                break;
+            case "TAN_F":
+                InsertToken(a ? "F" : (s ? "atan(" : "tan("));
+                break;
+            case "STO":
+                if (s)
+                {
+                    // RECALL: show all stored variables in hint/panel
+                    TxtCalcHint.Text = string.Join("  ", _vars.Select(kv => $"{kv.Key}={CasioMathEvaluator.FormatResult(kv.Value)}"));
+                    EnterMenuItem(MenuItems[0]);
+                }
+                else
+                {
+                    _stoPending = !_stoPending;
+                    TxtCalcHint.Text = _stoPending ? "Chọn phím A B C D E F X Y M để lưu biến..." : string.Empty;
+                    UpdateStatusBar();
+                }
+                break;
+            case "ENG_I":
+                if (a) { EnterMenuItem(MenuItems[1]); break; }
+                EvaluateIfDirty();
+                TxtResult.Text = CasioClassWizExtended.ToEngineeringString(_lastAns);
+                TxtCalcHint.Text = "ENG";
+                break;
+            case "LPAREN_X":
+                InsertToken(a ? "X" : (s ? "abs(" : "("));
+                break;
+            case "RPAREN_Y":
+                InsertToken(a ? "Y" : (s ? ", " : ")"));
+                break;
+            case "SD_M":
+                if (a) { InsertToken("M"); break; }
+                CycleSdDisplay(mixedPreferred: s);
+                break;
+            case "MPLUS":
+                EvaluateIfDirty();
+                _vars["M"] += s ? -_lastAns : _lastAns;
+                TxtCalcHint.Text = $"M = {CasioMathEvaluator.FormatResult(_vars["M"])}";
+                UpdateStatusBar();
+                break;
+        }
+    }
+
+    private void CycleSdDisplay(bool mixedPreferred)
+    {
+        if (_currentMode != CasioMode.Calculate) EnterMenuItem(MenuItems[0]);
+        EvaluateIfDirty();
+        if (mixedPreferred)
+        {
+            TxtResult.Text = CasioClassWizExtended.ToMixedFractionString(_lastAns);
+            TxtCalcHint.Text = "a b/c";
+            return;
+        }
+
+        _sdCycle = (_sdCycle + 1) % 3;
+        switch (_sdCycle)
+        {
+            case 0:
+                TxtResult.Text = CasioMathEvaluator.FormatResult(_lastAns);
+                TxtCalcHint.Text = "Decimal";
+                break;
+            case 1:
+                TxtResult.Text = CasioClassWizEngine.ToFractionString(_lastAns);
+                TxtCalcHint.Text = "d/c Phân số";
+                break;
+            default:
+                TxtResult.Text = CasioClassWizExtended.ToMixedFractionString(_lastAns);
+                TxtCalcHint.Text = "a b/c Hỗn số";
+                break;
+        }
+    }
+
+    private void BtnNumKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string digit) return;
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+
+        // In Menu grid, pressing 1-9 selects the mode directly!
+        if (_inMenuGrid && int.TryParse(digit, out int menuNum) && menuNum >= 1 && menuNum <= 9)
+        {
+            EnterMenuItem(MenuItems[menuNum - 1]);
+            return;
+        }
+
+        if (s)
+        {
+            switch (digit)
+            {
+                case "7": OpenConstantsPanel(); return;
+                case "8": OpenConversionsPanel(); return;
+                case "9": OpenResetPanel(); return;
+                case "0": InsertToken("rnd("); return;
+                case ".": InsertToken("Ran#"); return;
+            }
+        }
+        if (a && digit == ".")
+        {
+            InsertToken("ranint(1, 10)");
+            return;
+        }
+
+        InsertToken(digit);
+    }
+
+    private void BtnOpKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string op) return;
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+
+        if (s)
+        {
+            string shifted = op switch
+            {
+                "*" => "npr(",
+                "/" => "ncr(",
+                "+" => "Pol(",
+                "-" => "Rec(",
+                _ => op
+            };
+            InsertToken(shifted);
+            return;
+        }
+        if (a)
+        {
+            string alphaOp = op switch
+            {
+                "*" => "gcd(",
+                "/" => "lcm(",
+                "+" => "intg(",
+                "-" => "rnd(",
+                _ => op
+            };
+            InsertToken(alphaOp);
+            return;
+        }
+
+        InsertToken(op);
+    }
+
+    private void BtnExp10_Click(object sender, RoutedEventArgs e)
+    {
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+        if (a) InsertToken("e");
+        else if (s) InsertToken("π");
+        else InsertToken("*10^");
+    }
+
+    private void BtnAns_Click(object sender, RoutedEventArgs e)
+    {
+        bool s = _shift, a = _alpha;
+        ClearModifiers();
+        if (s) InsertToken("%");
+        else if (a) InsertToken("PreAns");
+        else InsertToken("Ans");
     }
 
     private void BtnDel_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentMode != CasioMode.Calculate) return;
-        _justEvaluated = false;
-        string t = TxtExpression.Text ?? "";
-        if (t.Length > 0)
+        ClearModifiers();
+        if (_currentMode != CasioMode.Calculate || LcdCalcView.Visibility != Visibility.Visible) return;
+        int caret = TxtExpression.CaretIndex;
+        string txt = TxtExpression.Text ?? string.Empty;
+        if (caret > 0 && txt.Length > 0)
         {
-            int c = Math.Max(1, TxtExpression.CaretIndex);
-            TxtExpression.Text = c <= t.Length ? t.Remove(c - 1, 1) : t[..^1];
-            TxtExpression.CaretIndex = Math.Max(0, c - 1);
+            TxtExpression.Text = txt.Remove(caret - 1, 1);
+            TxtExpression.CaretIndex = caret - 1;
         }
         TxtExpression.Focus();
     }
@@ -300,383 +774,161 @@ public partial class CasioCalculatorWindow : Window
     private void BtnAc_Click(object sender, RoutedEventArgs e)
     {
         ClearModifiers();
-        if (_inMenuGrid) { EnterMode(CasioMode.Calculate); return; }
-        if (_currentMode != CasioMode.Calculate) { EnterMode(CasioMode.Calculate); return; }
-        _justEvaluated = false;
-        _showFraction = false;
-        TxtExpression.Text = "";
-        TxtSubNote.Text = "";
+        _stoPending = false;
+        EnterMenuItem(MenuItems[0]);
+        TxtExpression.Text = string.Empty;
         TxtResult.Text = "0";
+        TxtCalcHint.Text = string.Empty;
         TxtExpression.Focus();
+    }
+
+    private void BtnDpad_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string dir) return;
+        if (_currentMode != CasioMode.Calculate || LcdCalcView.Visibility != Visibility.Visible) return;
+
+        switch (dir)
+        {
+            case "Left":
+                if (TxtExpression.CaretIndex > 0) TxtExpression.CaretIndex--;
+                break;
+            case "Right":
+                if (TxtExpression.CaretIndex < TxtExpression.Text.Length) TxtExpression.CaretIndex++;
+                break;
+            case "Up" when _history.Count > 0:
+                _historyCursor = _historyCursor < 0 ? _history.Count - 1 : Math.Max(0, _historyCursor - 1);
+                ApplyHistoryItem(_history[_historyCursor]);
+                break;
+            case "Down" when _history.Count > 0:
+                if (_historyCursor >= 0 && _historyCursor < _history.Count - 1)
+                {
+                    _historyCursor++;
+                    ApplyHistoryItem(_history[_historyCursor]);
+                }
+                else
+                {
+                    _historyCursor = -1;
+                }
+                break;
+        }
+        TxtExpression.Focus();
+    }
+
+    private void ApplyHistoryItem((string Expr, double Val, string Display) item)
+    {
+        TxtExpression.Text = item.Expr;
+        TxtResult.Text = item.Display;
+        TxtExpression.CaretIndex = TxtExpression.Text.Length;
+    }
+
+    private void TxtExpression_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            EvaluateCalculateExpression();
+        }
     }
 
     private void BtnEquals_Click(object sender, RoutedEventArgs e)
     {
-        if (_inMenuGrid) { EnterMode(MenuItems[_menuCursorIndex].Mode); return; }
-        if (_currentMode == CasioMode.Calculate) EvaluateCalculateExpression();
+        bool s = _shift;
+        ClearModifiers();
+        if (_currentMode == CasioMode.Calculate && LcdCalcView.Visibility == Visibility.Visible)
+        {
+            EvaluateCalculateExpression(forceDecimal: s);
+        }
     }
 
-    private void TxtExpression_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void EvaluateIfDirty()
     {
-        if (e.Key == Key.Enter) { e.Handled = true; EvaluateCalculateExpression(); }
-        else if (e.Key == Key.Escape) { e.Handled = true; Hide(); }
+        if (_currentMode == CasioMode.Calculate && !string.IsNullOrWhiteSpace(TxtExpression.Text))
+            EvaluateCalculateExpression();
     }
 
-    private void EvaluateCalculateExpression()
+    private void EvaluateCalculateExpression(bool forceDecimal = false)
     {
-        string expr = TxtExpression.Text.Trim();
-        if (string.IsNullOrEmpty(expr)) return;
+        string raw = TxtExpression.Text.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            TxtResult.Text = CasioMathEvaluator.FormatResult(_lastAns);
+            return;
+        }
+
         try
         {
-            double val = CasioMathEvaluator.Evaluate(expr, _isDegreeMode, _ansValue, _vars);
-            _ansValue = val;
-            _lastNumericResult = val;
-            _showFraction = false;
-            TxtResult.Text = CasioMathEvaluator.FormatResult(val);
-            string frac = CasioClassWizEngine.ToFractionString(val);
-            TxtSubNote.Text = frac != TxtResult.Text ? $"Phân số: {frac}" : "";
-            _justEvaluated = true;
-            UpdateIndicators();
+            // Special top-level Pol(x,y) or Rec(r,theta) to display BOTH outputs and store X & Y like real fx-580VN X!
+            var polMatch = Regex.Match(raw, @"^Pol\s*\(([^,;]+)[,;]([^)]+)\)$", RegexOptions.IgnoreCase);
+            if (polMatch.Success)
+            {
+                double x = CasioMathEvaluator.Evaluate(polMatch.Groups[1].Value, _isDegreeMode, _lastAns, _vars);
+                double y = CasioMathEvaluator.Evaluate(polMatch.Groups[2].Value, _isDegreeMode, _lastAns, _vars);
+                var (r, theta, rep) = CasioClassWizExtended.ComputePol(x, y, _isDegreeMode);
+                _preAns = _lastAns; _lastAns = r;
+                _vars["X"] = r; _vars["Y"] = theta;
+                TxtResult.Text = rep;
+                TxtCalcHint.Text = "X = r,  Y = θ";
+                RecordHistory(raw, r, rep);
+                UpdateStatusBar();
+                return;
+            }
+
+            var recMatch = Regex.Match(raw, @"^Rec\s*\(([^,;]+)[,;]([^)]+)\)$", RegexOptions.IgnoreCase);
+            if (recMatch.Success)
+            {
+                double rVal = CasioMathEvaluator.Evaluate(recMatch.Groups[1].Value, _isDegreeMode, _lastAns, _vars);
+                double th = CasioMathEvaluator.Evaluate(recMatch.Groups[2].Value, _isDegreeMode, _lastAns, _vars);
+                var (x, y, rep) = CasioClassWizExtended.ComputeRec(rVal, th, _isDegreeMode);
+                _preAns = _lastAns; _lastAns = x;
+                _vars["X"] = x; _vars["Y"] = y;
+                TxtResult.Text = rep;
+                TxtCalcHint.Text = "X, Y đã lưu vào bộ nhớ";
+                RecordHistory(raw, x, rep);
+                UpdateStatusBar();
+                return;
+            }
+
+            double val = CasioMathEvaluator.Evaluate(raw, _isDegreeMode, _lastAns, _vars);
+            _preAns = _lastAns;
+            _lastAns = val;
+            _sdCycle = 0;
+
+            string formatted = CasioMathEvaluator.FormatResult(val);
+            TxtResult.Text = formatted;
+            if (!forceDecimal && Math.Abs(val - Math.Round(val)) > 1e-10)
+            {
+                string frac = CasioClassWizEngine.ToFractionString(val);
+                TxtCalcHint.Text = frac.Contains('/') ? $"Phân số: {frac} (bấm S⇔D)" : string.Empty;
+            }
+            else
+            {
+                TxtCalcHint.Text = string.Empty;
+            }
+
+            RecordHistory(raw, val, formatted);
+            UpdateStatusBar();
         }
         catch (Exception ex)
         {
-            TxtResult.Text = ex is DivideByZeroException or ArithmeticException ? "Math ERROR" : "Syntax ERROR";
-            TxtSubNote.Text = "";
-            _justEvaluated = false;
+            TxtResult.Text = ex.Message.Contains("Math ERROR") ? "Math ERROR" : "Syntax ERROR";
+            TxtCalcHint.Text = ex.Message;
         }
     }
 
-    private void BtnToggleFrac_Click(object sender, RoutedEventArgs e)
+    private void RecordHistory(string expr, double val, string display)
     {
-        if (_currentMode != CasioMode.Calculate) return;
-        _showFraction = !_showFraction;
-        TxtResult.Text = _showFraction
-            ? CasioClassWizEngine.ToFractionString(_lastNumericResult)
-            : CasioMathEvaluator.FormatResult(_lastNumericResult);
+        _history.Add((expr, val, display));
+        if (_history.Count > 30) _history.RemoveAt(0);
+        _historyCursor = -1;
     }
 
-    private void BtnDmsFact_Click(object sender, RoutedEventArgs e)
+    private void BtnPasteResult_Click(object sender, RoutedEventArgs e)
     {
-        bool shift = _shiftActive;
-        ClearModifiers();
-        if (_currentMode != CasioMode.Calculate) return;
-        if (shift && Math.Abs(_lastNumericResult - Math.Round(_lastNumericResult)) < 1e-6)
-        {
-            string f = CasioClassWizEngine.PrimeFactorize((long)Math.Round(_lastNumericResult));
-            TxtSubNote.Text = $"FACT: {f}";
-            TxtResult.Text = f;
-        }
-        else
-        {
-            string dms = CasioClassWizEngine.ToDmsString(_lastNumericResult);
-            TxtSubNote.Text = "Độ-Phút-Giây:";
-            TxtResult.Text = dms;
-        }
+        string content = (_currentMode == CasioMode.Calculate && LcdCalcView.Visibility == Visibility.Visible)
+            ? (!string.IsNullOrWhiteSpace(TxtExpression.Text) ? $"{TxtExpression.Text} = {TxtResult.Text}" : TxtResult.Text)
+            : (!string.IsNullOrEmpty(_lastModeOutput) ? _lastModeOutput : TxtResult.Text);
+
+        if (!string.IsNullOrWhiteSpace(content))
+            _onPasteToBoard?.Invoke(content);
     }
-
-    private void BtnEngAbs_Click(object sender, RoutedEventArgs e)
-    {
-        bool shift = _shiftActive;
-        ClearModifiers();
-        if (shift) { InsertToken("abs("); return; }
-        if (_currentMode != CasioMode.Calculate) return;
-        TxtResult.Text = _lastNumericResult.ToString("0.######E+0", CultureInfo.InvariantCulture);
-    }
-
-    private void BtnStoRcl_Click(object sender, RoutedEventArgs e)
-    {
-        bool rcl = _shiftActive;
-        ClearModifiers();
-        if (rcl)
-        {
-            TxtSubNote.Text = $"A={_vars["A"]:0.##} B={_vars["B"]:0.##} C={_vars["C"]:0.##} M={_vars["M"]:0.##}";
-        }
-        else
-        {
-            _vars["A"] = _lastNumericResult;
-            TxtSubNote.Text = $"Đã lưu {_lastNumericResult:0.####} → A";
-        }
-        UpdateIndicators();
-    }
-
-    private void BtnMemory_Click(object sender, RoutedEventArgs e)
-    {
-        bool sub = _shiftActive;
-        ClearModifiers();
-        _vars["M"] += sub ? -_lastNumericResult : _lastNumericResult;
-        TxtSubNote.Text = $"M = {CasioMathEvaluator.FormatResult(_vars["M"])}";
-        UpdateIndicators();
-    }
-
-    private void BtnOptn_Click(object sender, RoutedEventArgs e) => BtnMenu_Click(sender, e);
-
-    private void BtnCalcSolve_Click(object sender, RoutedEventArgs e)
-    {
-        bool isSolve = _shiftActive;
-        ClearModifiers();
-        if (isSolve) { EnterMode(CasioMode.Verify); return; }
-        EnterMode(CasioMode.Table);
-    }
-
-    private void BtnCalculusKey_Click(object sender, RoutedEventArgs e)
-    {
-        ClearModifiers();
-        EnterMode(CasioMode.Verify);
-    }
-
-    private void BtnPasteToBoard_Click(object sender, RoutedEventArgs e)
-    {
-        string payload;
-        if (!_inMenuGrid && _currentMode == CasioMode.Calculate)
-        {
-            string expr = TxtExpression.Text.Trim();
-            if (!string.IsNullOrEmpty(expr) && !_justEvaluated) EvaluateCalculateExpression();
-            if (TxtResult.Text.Contains("ERROR")) return;
-            payload = string.IsNullOrEmpty(expr) ? TxtResult.Text : $"{expr} = {TxtResult.Text}";
-        }
-        else
-        {
-            payload = _lastModeReport.Trim();
-        }
-        if (!string.IsNullOrEmpty(payload))
-            _onPasteToBoard?.Invoke(payload);
-    }
-
-    #endregion
-
-    #region Interactive Sub-Panels for All 11 Advanced ClassWiz Modes
-
-    private static TextBox MakeLcdBox(string text, double width = 56) => new()
-    {
-        Text = text,
-        Width = width,
-        FontFamily = new FontFamily("Consolas"),
-        FontSize = 11.5,
-        Padding = new Thickness(3, 1, 3, 1),
-        Margin = new Thickness(2, 1, 2, 1),
-        Background = new SolidColorBrush(Color.FromRgb(236, 245, 232)),
-        BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
-        BorderThickness = new Thickness(1)
-    };
-
-    private static TextBlock MakeLcdLabel(string text, bool bold = false) => new()
-    {
-        Text = text,
-        FontFamily = new FontFamily("Consolas"),
-        FontSize = 11,
-        FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
-        Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
-        VerticalAlignment = VerticalAlignment.Center,
-        Margin = new Thickness(1, 1, 2, 1)
-    };
-
-    private static Button MakeLcdBtn(string text, Action onClick)
-    {
-        var btn = new Button
-        {
-            Content = text,
-            FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 10.5,
-            FontWeight = FontWeights.Bold,
-            Padding = new Thickness(7, 2, 7, 2),
-            Margin = new Thickness(2, 2, 2, 2),
-            Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
-            Foreground = new SolidColorBrush(Color.FromRgb(216, 228, 212)),
-            BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand
-        };
-        btn.Click += (_, _) => onClick();
-        return btn;
-    }
-
-    private static double P(TextBox tb, double fallback = 0) =>
-        double.TryParse(tb.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
-
-    private void BuildModePanel(CasioMode mode)
-    {
-        LcdModeHost.Children.Clear();
-        var outBox = new TextBlock
-        {
-            FontFamily = new FontFamily("Consolas"),
-            FontSize = 11,
-            FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush(Color.FromRgb(6, 78, 59)),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(2, 3, 2, 2)
-        };
-        void SetOut(string s) { outBox.Text = s; _lastModeReport = s; }
-
-        switch (mode)
-        {
-            case CasioMode.Complex:
-            {
-                var a = MakeLcdBox("3", 42); var b = MakeLcdBox("4", 42);
-                var c = MakeLcdBox("1", 42); var d = MakeLcdBox("-2", 42);
-                var r1 = new WrapPanel(); r1.Children.Add(MakeLcdLabel("z₁=")); r1.Children.Add(a); r1.Children.Add(MakeLcdLabel("+")); r1.Children.Add(b); r1.Children.Add(MakeLcdLabel("i"));
-                var r2 = new WrapPanel(); r2.Children.Add(MakeLcdLabel("z₂=")); r2.Children.Add(c); r2.Children.Add(MakeLcdLabel("+")); r2.Children.Add(d); r2.Children.Add(MakeLcdLabel("i"));
-                var ops = new WrapPanel();
-                foreach (var op in new[] { "+", "-", "×", "÷", "Conj" })
-                {
-                    string o = op;
-                    ops.Children.Add(MakeLcdBtn(o, () =>
-                    {
-                        try { SetOut(CasioClassWizEngine.ComputeComplexReport(P(a), P(b), P(c), P(d), o, _isDegreeMode)); }
-                        catch (Exception ex) { SetOut("ERROR: " + ex.Message); }
-                    }));
-                }
-                LcdModeHost.Children.Add(r1); LcdModeHost.Children.Add(r2); LcdModeHost.Children.Add(ops); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.BaseN:
-            {
-                var inp = MakeLcdBox("255", 110);
-                var cmb = new ComboBox { FontSize = 10.5, Margin = new Thickness(2) };
-                cmb.Items.Add("DEC (10)"); cmb.Items.Add("HEX (16)"); cmb.Items.Add("BIN (2)"); cmb.Items.Add("OCT (8)");
-                cmb.SelectedIndex = 0;
-                var row = new WrapPanel(); row.Children.Add(MakeLcdLabel("Số:")); row.Children.Add(inp); row.Children.Add(cmb);
-                row.Children.Add(MakeLcdBtn("Đổi", () =>
-                {
-                    int bs = cmb.SelectedIndex switch { 1 => 16, 2 => 2, 3 => 8, _ => 10 };
-                    try { SetOut(CasioClassWizEngine.ConvertBaseAll(inp.Text, bs)); }
-                    catch { SetOut("Syntax ERROR"); }
-                }));
-                LcdModeHost.Children.Add(row); LcdModeHost.Children.Add(outBox);
-                SetOut(CasioClassWizEngine.ConvertBaseAll("255", 10));
-                break;
-            }
-            case CasioMode.Matrix:
-            {
-                var a = new[] { MakeLcdBox("1", 34), MakeLcdBox("2", 34), MakeLcdBox("3", 34), MakeLcdBox("4", 34) };
-                var b = new[] { MakeLcdBox("2", 34), MakeLcdBox("0", 34), MakeLcdBox("1", 34), MakeLcdBox("2", 34) };
-                var rowA = new WrapPanel(); rowA.Children.Add(MakeLcdLabel("A:")); foreach (var x in a) rowA.Children.Add(x);
-                var rowB = new WrapPanel(); rowB.Children.Add(MakeLcdLabel("B:")); foreach (var x in b) rowB.Children.Add(x);
-                double[,] MA() => new[,] { { P(a[0]), P(a[1]) }, { P(a[2]), P(a[3]) } };
-                double[,] MB() => new[,] { { P(b[0]), P(b[1]) }, { P(b[2]), P(b[3]) } };
-                var ops = new WrapPanel();
-                ops.Children.Add(MakeLcdBtn("A+B", () => SetOut(CasioClassWizEngine.FormatMatrix(CasioClassWizEngine.AddMatrix(MA(), MB(), 1)))));
-                ops.Children.Add(MakeLcdBtn("A×B", () => SetOut(CasioClassWizEngine.FormatMatrix(CasioClassWizEngine.MultiplyMatrix(MA(), MB())))));
-                ops.Children.Add(MakeLcdBtn("detA", () => SetOut($"det(A) = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.Determinant(MA()))}")));
-                ops.Children.Add(MakeLcdBtn("A⁻¹", () => { try { SetOut(CasioClassWizEngine.FormatMatrix(CasioClassWizEngine.InverseMatrix(MA()))); } catch (Exception ex) { SetOut(ex.Message); } }));
-                ops.Children.Add(MakeLcdBtn("Aᵀ", () => SetOut(CasioClassWizEngine.FormatMatrix(CasioClassWizEngine.TransposeMatrix(MA())))));
-                LcdModeHost.Children.Add(rowA); LcdModeHost.Children.Add(rowB); LcdModeHost.Children.Add(ops); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Vector:
-            {
-                var a = new[] { MakeLcdBox("1", 38), MakeLcdBox("2", 38), MakeLcdBox("3", 38) };
-                var b = new[] { MakeLcdBox("4", 38), MakeLcdBox("-1", 38), MakeLcdBox("2", 38) };
-                var rA = new WrapPanel(); rA.Children.Add(MakeLcdLabel("a=")); foreach (var x in a) rA.Children.Add(x);
-                var rB = new WrapPanel(); rB.Children.Add(MakeLcdLabel("b=")); foreach (var x in b) rB.Children.Add(x);
-                LcdModeHost.Children.Add(rA); LcdModeHost.Children.Add(rB);
-                LcdModeHost.Children.Add(MakeLcdBtn("Tính a·b, a×b, góc", () =>
-                    SetOut(CasioClassWizEngine.ComputeVectorReport(a.Select(x => P(x)).ToArray(), b.Select(x => P(x)).ToArray(), _isDegreeMode))));
-                LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Statistics:
-            {
-                var dataBox = MakeLcdBox("5, 7, 8, 8, 9, 10", 220);
-                var row = new WrapPanel(); row.Children.Add(MakeLcdLabel("Dãy số:")); row.Children.Add(dataBox);
-                row.Children.Add(MakeLcdBtn("Thống kê 1 biến", () =>
-                {
-                    var nums = dataBox.Text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(s => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? (double?)v : null)
-                        .Where(v => v.HasValue).Select(v => v!.Value).ToList();
-                    SetOut(CasioClassWizEngine.ComputeStatistics1Var(nums));
-                }));
-                LcdModeHost.Children.Add(row); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Distribution:
-            {
-                var x = MakeLcdBox("0", 40); var mu = MakeLcdBox("0", 40); var sig = MakeLcdBox("1", 40);
-                var r = new WrapPanel(); r.Children.Add(MakeLcdLabel("x=")); r.Children.Add(x); r.Children.Add(MakeLcdLabel("μ=")); r.Children.Add(mu); r.Children.Add(MakeLcdLabel("σ=")); r.Children.Add(sig);
-                var ops = new WrapPanel();
-                ops.Children.Add(MakeLcdBtn("Normal PD", () => SetOut($"f(x) = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.NormalPdf(P(x), P(mu), Math.Max(1e-6, P(sig, 1))))}")));
-                ops.Children.Add(MakeLcdBtn("Normal CD", () => SetOut($"P(X≤x) = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.NormalCdf(P(x), P(mu), Math.Max(1e-6, P(sig, 1))))}")));
-                ops.Children.Add(MakeLcdBtn("Binom(x;n=μ,p=σ)", () => { try { SetOut($"P = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.BinomialPm((int)P(x), (int)P(mu), P(sig, 0.5)))}"); } catch (Exception ex) { SetOut(ex.Message); } }));
-                LcdModeHost.Children.Add(r); LcdModeHost.Children.Add(ops); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Table:
-            {
-                var fx = MakeLcdBox("x^2 - 2x", 110); var gx = MakeLcdBox("", 80);
-                var s = MakeLcdBox("-2", 36); var e = MakeLcdBox("4", 36); var st = MakeLcdBox("1", 36);
-                var r1 = new WrapPanel(); r1.Children.Add(MakeLcdLabel("f=")); r1.Children.Add(fx); r1.Children.Add(MakeLcdLabel("g=")); r1.Children.Add(gx);
-                var r2 = new WrapPanel(); r2.Children.Add(MakeLcdLabel("Từ")); r2.Children.Add(s); r2.Children.Add(MakeLcdLabel("đến")); r2.Children.Add(e); r2.Children.Add(MakeLcdLabel("bước")); r2.Children.Add(st);
-                r2.Children.Add(MakeLcdBtn("Lập bảng", () => SetOut(CasioClassWizEngine.BuildTable(fx.Text, gx.Text, P(s), P(e), P(st, 1), _isDegreeMode))));
-                LcdModeHost.Children.Add(r1); LcdModeHost.Children.Add(r2); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Equation:
-            {
-                var kind = new ComboBox { FontSize = 10.5, Margin = new Thickness(2) };
-                kind.Items.Add("PT bậc 2: ax²+bx+c=0");
-                kind.Items.Add("PT bậc 3: ax³+bx²+cx+d=0");
-                kind.Items.Add("Hệ 2 ẩn (a₁,b₁,c₁; a₂,b₂,c₂)");
-                kind.SelectedIndex = 0;
-                var coeffs = MakeLcdBox("1, -5, 6", 160);
-                var row = new WrapPanel(); row.Children.Add(coeffs);
-                row.Children.Add(MakeLcdBtn("Giải", () =>
-                {
-                    var ns = coeffs.Text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(t => double.TryParse(t.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 0).ToArray();
-                    try
-                    {
-                        if (kind.SelectedIndex == 0 && ns.Length >= 3) SetOut(CasioClassWizEngine.SolveQuadratic(ns[0], ns[1], ns[2]));
-                        else if (kind.SelectedIndex == 1 && ns.Length >= 4) SetOut(CasioClassWizEngine.SolveCubic(ns[0], ns[1], ns[2], ns[3]));
-                        else if (kind.SelectedIndex == 2 && ns.Length >= 6)
-                        {
-                            var sol = CasioClassWizEngine.SolveLinearSystem(new[,] { { ns[0], ns[1] }, { ns[3], ns[4] } }, new[] { ns[2], ns[5] });
-                            SetOut($"x = {CasioMathEvaluator.FormatResult(sol[0])}  ({CasioClassWizEngine.ToFractionString(sol[0])})\ny = {CasioMathEvaluator.FormatResult(sol[1])}  ({CasioClassWizEngine.ToFractionString(sol[1])})");
-                        }
-                        else SetOut("Nhập đủ hệ số cách nhau dấu phẩy.");
-                    }
-                    catch (Exception ex) { SetOut(ex.Message); }
-                }));
-                kind.SelectionChanged += (_, _) =>
-                {
-                    coeffs.Text = kind.SelectedIndex switch { 1 => "1, -6, 11, -6", 2 => "1, 1, 5, 2, -1, 1", _ => "1, -5, 6" };
-                };
-                LcdModeHost.Children.Add(kind); LcdModeHost.Children.Add(row); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Inequality:
-            {
-                var a = MakeLcdBox("1", 38); var b = MakeLcdBox("-3", 38); var c = MakeLcdBox("2", 38);
-                var op = new ComboBox { FontSize = 11, Width = 44, Margin = new Thickness(2) };
-                foreach (var s in new[] { ">", "≥", "<", "≤" }) op.Items.Add(s);
-                op.SelectedIndex = 0;
-                var row = new WrapPanel(); row.Children.Add(a); row.Children.Add(MakeLcdLabel("x²+")); row.Children.Add(b); row.Children.Add(MakeLcdLabel("x+")); row.Children.Add(c); row.Children.Add(op); row.Children.Add(MakeLcdLabel("0"));
-                LcdModeHost.Children.Add(row);
-                LcdModeHost.Children.Add(MakeLcdBtn("Giải bất PT", () => SetOut(CasioClassWizEngine.SolveQuadraticInequality(P(a), P(b), P(c), op.SelectedItem?.ToString() ?? ">"))));
-                LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Ratio:
-            {
-                var a = MakeLcdBox("3", 44); var b = MakeLcdBox("4", 44); var d = MakeLcdBox("20", 44);
-                var row = new WrapPanel(); row.Children.Add(a); row.Children.Add(MakeLcdLabel(":")); row.Children.Add(b); row.Children.Add(MakeLcdLabel("= X :")); row.Children.Add(d);
-                LcdModeHost.Children.Add(row);
-                LcdModeHost.Children.Add(MakeLcdBtn("Tìm X", () => { try { SetOut(CasioClassWizEngine.SolveRatio(P(a), P(b), P(d))); } catch (Exception ex) { SetOut(ex.Message); } }));
-                LcdModeHost.Children.Add(outBox);
-                break;
-            }
-            case CasioMode.Verify:
-            {
-                var fx = MakeLcdBox("x^2", 120); var p1 = MakeLcdBox("0", 38); var p2 = MakeLcdBox("3", 38);
-                var r1 = new WrapPanel(); r1.Children.Add(MakeLcdLabel("f(x)=")); r1.Children.Add(fx);
-                var r2 = new WrapPanel(); r2.Children.Add(MakeLcdLabel("a/x₀=")); r2.Children.Add(p1); r2.Children.Add(MakeLcdLabel("b=")); r2.Children.Add(p2);
-                var ops = new WrapPanel();
-                ops.Children.Add(MakeLcdBtn("∫ₐᵇ", () => { try { double v = CasioClassWizEngine.DefiniteIntegral(fx.Text, P(p1), P(p2), _isDegreeMode); SetOut($"∫ = {CasioMathEvaluator.FormatResult(v)} ({CasioClassWizEngine.ToFractionString(v)})"); } catch (Exception ex) { SetOut(ex.Message); } }));
-                ops.Children.Add(MakeLcdBtn("d/dx|x₀", () => { try { SetOut($"f'({P(p1)}) = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.Derivative(fx.Text, P(p1), _isDegreeMode))}"); } catch (Exception ex) { SetOut(ex.Message); } }));
-                ops.Children.Add(MakeLcdBtn("Σₐᵇ", () => { try { SetOut($"Σ = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.Summation(fx.Text, (int)P(p1), (int)P(p2), _isDegreeMode))}"); } catch (Exception ex) { SetOut(ex.Message); } }));
-                ops.Children.Add(MakeLcdBtn("SOLVE", () => { try { SetOut($"x = {CasioMathEvaluator.FormatResult(CasioClassWizEngine.SolveRoot(fx.Text, P(p1), _isDegreeMode))}"); } catch (Exception ex) { SetOut(ex.Message); } }));
-                LcdModeHost.Children.Add(r1); LcdModeHost.Children.Add(r2); LcdModeHost.Children.Add(ops); LcdModeHost.Children.Add(outBox);
-                break;
-            }
-        }
-    }
-
-    #endregion
 }

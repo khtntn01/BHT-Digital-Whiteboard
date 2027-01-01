@@ -163,4 +163,65 @@ public class GroupingAndAngleTests
         Assert.DoesNotContain(paraOnly.DrawnElements.OfType<TextElement>(), t => t.Text == "O");
         Assert.DoesNotContain(paraOnly.DrawnElements.OfType<ShapeElement>(), s => s.IsDashed);
     }
+
+    [Fact]
+    public void GraphV110_AsymmetricBoundsTickStepsPointConnector_And_RowAlignment_WorkAccurately()
+    {
+        var pts = new List<GraphPointSpec>
+        {
+            new() { Label = "A", X = 0, Y = 0 },
+            new() { Label = "B", X = 2, Y = 20 },
+            new() { Label = "C", X = 4, Y = 40 }
+        };
+        var items = BHT.AI.Recognition.FunctionGraphBuilder.BuildMultiGraphElements(
+            new[] { ("y = 10x", "#FF1D4ED8") },
+            50, 80, 500, 400, 10, 3.0,
+            true, true, true, 32, false,
+            0, 10, "#FF1E293B", 2.2, 1.0, "Solid",
+            0, 50, 2, 10, pts, "Smooth", "#FF7C3AED");
+
+        var axis = Assert.Single(items.OfType<ShapeElement>(), s => s.ShapeKind == ShapeKind.CoordinateAxis);
+        Assert.True(axis.AxisUseExplicitBounds);
+        Assert.Equal(0, axis.GraphXMin, 6);
+        Assert.Equal(10, axis.GraphXMax, 6);
+        Assert.Equal(0, axis.AxisYMin, 6);
+        Assert.Equal(50, axis.AxisYMax, 6);
+        Assert.Equal(2, axis.AxisTickStepX, 6);
+        Assert.Equal(10, axis.AxisTickStepY, 6);
+        Assert.Equal("Smooth", axis.GraphConnectPointsMode);
+        Assert.Equal(3, axis.GraphPoints.Count);
+
+        var map = BHT.AI.Recognition.GraphAxisMapping.FromAxis(axis);
+        double wx = map.ToWorldX(4);
+        double wy = map.ToWorldY(20);
+        var (mx, my) = map.ToMath(wx, wy);
+        Assert.Equal(4.0, mx, 6);
+        Assert.Equal(20.0, my, 6);
+
+        // Verify point dots + smooth curve + asymmetric axis render cleanly
+        Assert.True(items.OfType<ShapeElement>().Count(s => s.ShapeKind == ShapeKind.Circle) == 3);
+        Assert.True(items.OfType<ShapeElement>().Count(s => s.ShapeKind == ShapeKind.Curve) >= 2);
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            ShapeRenderer.RenderShape(dc, axis);
+
+        // Verify Vietnamese FormC normalization & straight row snapping
+        string decomposed = "Tie\u0302\u0301ng   Vie\u0323\u0302t  \n  tha\u0306\u0309ng ha\u0300ng";
+        string clean = BHT.AI.Handwriting.VietnameseHandwritingRecognizer.NormalizeVietnameseText(decomposed);
+        Assert.DoesNotContain("   ", clean);
+        Assert.True(clean.IsNormalized(System.Text.NormalizationForm.FormC));
+
+        var existing = new List<BoardElement>
+        {
+            new TextElement { X = 120, Y = 100, Width = 200, Height = 36, FontSize = 26, Text = "Dòng 1" }
+        };
+        var nextBlock = BHT.AI.Handwriting.HandwritingBeautifierService.BuildAlignedTypedRowElements(
+            "Dòng 2\nDòng 3", 142, 144, "#FF111827", "Segoe UI", 26);
+        BHT.AI.Handwriting.HandwritingRowAligner.SnapTypedBlockToExistingRows(nextBlock, existing, 26);
+        Assert.Equal(2, nextBlock.Count);
+        Assert.Equal(120.0, nextBlock[0].X, 4);
+        Assert.Equal(120.0, nextBlock[1].X, 4);
+        Assert.True(nextBlock[1].Y > nextBlock[0].Y);
+        Assert.Equal(Math.Round(nextBlock[0].Y - 100.0, 2), Math.Round(nextBlock[1].Y - nextBlock[0].Y, 2));
+    }
 }

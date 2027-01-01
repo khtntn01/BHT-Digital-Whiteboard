@@ -27,6 +27,8 @@ public sealed class BoardCanvasController
 
     public event EventHandler? SelectionChanged;
     public event EventHandler<BoardElement>? ShapeCommitted;
+    /// <summary>Optional intercept hook in world coordinates; returning true swallows pointer down (e.g. direct graph point plotting).</summary>
+    public Func<Point, bool>? InterceptWorldClickHook { get; set; }
 
     public BoardCanvasController(WhiteboardInkSurface surface)
     {
@@ -47,6 +49,12 @@ public sealed class BoardCanvasController
         _startWorld = worldPt;
         _lastWorld = worldPt;
         _pointerDownScreen = screenPt;
+
+        if (InterceptWorldClickHook?.Invoke(worldPt) == true)
+        {
+            _action = PointerAction.None;
+            return;
+        }
 
         if (Instrument.IsVisible && Instrument.TryPointerDown(wx, wy))
         {

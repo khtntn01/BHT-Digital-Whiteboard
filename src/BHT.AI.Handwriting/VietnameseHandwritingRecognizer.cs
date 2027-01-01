@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Windows.Foundation;
 using Windows.UI.Input.Inking;
 using BHT.Core.Models;
@@ -65,7 +66,8 @@ public sealed class VietnameseHandwritingRecognizer
                 // Prefer Vietnamese recognizer ("vi") if installed, otherwise English/Latin + diacritic hints
                 var viRec = recognizers.FirstOrDefault(r =>
                     r.Name.Contains("Vietnam", StringComparison.OrdinalIgnoreCase) ||
-                    r.Name.Contains("Tiếng Việt", StringComparison.OrdinalIgnoreCase));
+                    r.Name.Contains("Tiếng Việt", StringComparison.OrdinalIgnoreCase) ||
+                    r.Name.Contains("vi-VN", StringComparison.OrdinalIgnoreCase));
                 if (viRec != null)
                     container.SetDefaultRecognizer(viRec);
 
@@ -91,7 +93,7 @@ public sealed class VietnameseHandwritingRecognizer
                         .Where(t => !string.IsNullOrWhiteSpace(t));
                     string combined = string.Join(" ", words).Trim();
                     if (!string.IsNullOrEmpty(combined))
-                        return combined;
+                        return NormalizeVietnameseText(combined);
                 }
             }
         }
@@ -123,7 +125,21 @@ public sealed class VietnameseHandwritingRecognizer
             }
             lineTexts.Add(string.Join(" ", wordStrings));
         }
-        return string.Join(Environment.NewLine, lineTexts);
+        return NormalizeVietnameseText(string.Join(Environment.NewLine, lineTexts));
+    }
+
+    public static string NormalizeVietnameseText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        // Collapse repeated spaces on each line while preserving explicit newlines and Unicode FormC composed diacritics
+        var rawLines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var clean = new List<string>(rawLines.Length);
+        foreach (var line in rawLines)
+        {
+            string collapsed = System.Text.RegularExpressions.Regex.Replace(line.Trim(), @"\s{2,}", " ");
+            clean.Add(collapsed.Normalize(NormalizationForm.FormC));
+        }
+        return string.Join(Environment.NewLine, clean).Trim();
     }
 
     private static char ClassifyBasicGlyph(HandwritingGlyphCluster glyph)

@@ -163,7 +163,7 @@ public sealed class SelectionManager
         }
         foreach (var e in page.Elements)
         {
-            if (SelectedElementIds.Contains(e.Id))
+            if (SelectedElementIds.Contains(e.Id) && !e.IsLocked)
             {
                 e.X += dx;
                 e.Y += dy;
@@ -188,7 +188,7 @@ public sealed class SelectionManager
         }
         foreach (var e in page.Elements)
         {
-            if (SelectedElementIds.Contains(e.Id))
+            if (SelectedElementIds.Contains(e.Id) && !e.IsLocked)
             {
                 e.X = anchorX + (e.X - anchorX) * sx;
                 e.Y = anchorY + (e.Y - anchorY) * sy;

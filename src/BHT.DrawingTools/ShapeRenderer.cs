@@ -262,70 +262,173 @@ public static class ShapeRenderer
 
     private static void DrawCoordinateAxis(DrawingContext dc, ShapeElement shape, Pen pen, Brush labelBrush)
     {
-        double ox = shape.X + shape.Width * 0.5;
-        double oy = shape.Y + shape.Height * 0.5;
         double left = shape.X;
         double right = shape.X + shape.Width;
         double top = shape.Y;
         double bottom = shape.Y + shape.Height;
 
-        double step = Math.Clamp(shape.AxisPixelsPerUnit <= 0 ? 32.0 : shape.AxisPixelsPerUnit, 14.0, 96.0);
-        int maxTickX = (int)Math.Floor((shape.Width * 0.5 - 18) / step);
-        int maxTickY = (int)Math.Floor((shape.Height * 0.5 - 18) / step);
+        var tickPen = new Pen(labelBrush, Math.Max(1.0, pen.Thickness * 0.6));
+        tickPen.Freeze();
+        var typeface = new Typeface("Segoe UI");
 
-        if (shape.ShowGridLines)
+        bool useExplicit = shape.AxisUseExplicitBounds
+                           || Math.Abs(shape.AxisTickStepX - 1.0) > 1e-6
+                           || Math.Abs(shape.AxisTickStepY - 1.0) > 1e-6;
+
+        if (!useExplicit)
         {
-            var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(46, 100, 116, 139)), 0.9);
-            gridPen.Freeze();
+            double ox = shape.X + shape.Width * 0.5;
+            double oy = shape.Y + shape.Height * 0.5;
+            double step = Math.Clamp(shape.AxisPixelsPerUnit <= 0 ? 32.0 : shape.AxisPixelsPerUnit, 14.0, 96.0);
+            int maxTickX = (int)Math.Floor((shape.Width * 0.5 - 18) / step);
+            int maxTickY = (int)Math.Floor((shape.Height * 0.5 - 18) / step);
+
+            if (shape.ShowGridLines)
+            {
+                var gridPen = new Pen(new SolidColorBrush(Color.FromArgb(46, 100, 116, 139)), 0.9);
+                gridPen.Freeze();
+                for (int i = -maxTickX; i <= maxTickX; i++)
+                {
+                    if (i == 0) continue;
+                    double gx = ox + i * step;
+                    dc.DrawLine(gridPen, new Point(gx, top + 8), new Point(gx, bottom - 8));
+                }
+                for (int j = -maxTickY; j <= maxTickY; j++)
+                {
+                    if (j == 0) continue;
+                    double gy = oy - j * step;
+                    dc.DrawLine(gridPen, new Point(left + 8, gy), new Point(right - 8, gy));
+                }
+            }
+
+            dc.DrawLine(pen, new Point(left, oy), new Point(right, oy));
+            DrawArrowHead(dc, labelBrush, new Point(left, oy), new Point(right, oy), 11);
+
+            dc.DrawLine(pen, new Point(ox, bottom), new Point(ox, top));
+            DrawArrowHead(dc, labelBrush, new Point(ox, bottom), new Point(ox, top), 11);
+
             for (int i = -maxTickX; i <= maxTickX; i++)
             {
                 if (i == 0) continue;
-                double gx = ox + i * step;
-                dc.DrawLine(gridPen, new Point(gx, top + 8), new Point(gx, bottom - 8));
+                double tx = ox + i * step;
+                dc.DrawLine(tickPen, new Point(tx, oy - 4), new Point(tx, oy + 4));
+                if (shape.ShowGridNumbers)
+                    DrawLabel(dc, i.ToString(CultureInfo.InvariantCulture), tx - 5, oy + 6, 11, labelBrush, typeface);
             }
+
             for (int j = -maxTickY; j <= maxTickY; j++)
             {
                 if (j == 0) continue;
-                double gy = oy - j * step;
-                dc.DrawLine(gridPen, new Point(left + 8, gy), new Point(right - 8, gy));
+                double ty = oy - j * step;
+                dc.DrawLine(tickPen, new Point(ox - 4, ty), new Point(ox + 4, ty));
+                if (shape.ShowGridNumbers)
+                    DrawLabel(dc, j.ToString(CultureInfo.InvariantCulture), ox + 7, ty - 7, 11, labelBrush, typeface);
             }
+
+            if (shape.ShowAxisNames)
+            {
+                DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
+                DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
+                DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
+            }
+            return;
         }
 
-        // X axis & Y axis
-        dc.DrawLine(pen, new Point(left, oy), new Point(right, oy));
-        DrawArrowHead(dc, labelBrush, new Point(left, oy), new Point(right, oy), 11);
+        // Explicit min/max + independent stepX / stepY coordinate mapping
+        const double pad = 22.0;
+        double spanW = Math.Max(40.0, shape.Width - 2.0 * pad);
+        double spanH = Math.Max(40.0, shape.Height - 2.0 * pad);
 
-        dc.DrawLine(pen, new Point(ox, bottom), new Point(ox, top));
-        DrawArrowHead(dc, labelBrush, new Point(ox, bottom), new Point(ox, top), 11);
+        double xMin = shape.GraphXMin;
+        double xMax = shape.GraphXMax > shape.GraphXMin ? shape.GraphXMax : shape.GraphXMin + 12.0;
+        double yMin = shape.AxisYMin;
+        double yMax = shape.AxisYMax > shape.AxisYMin ? shape.AxisYMax : shape.AxisYMin + 10.0;
 
-        var tickPen = new Pen(labelBrush, Math.Max(1.0, pen.Thickness * 0.6));
-        tickPen.Freeze();
+        double pxPerX = spanW / (xMax - xMin);
+        double pxPerY = spanH / (yMax - yMin);
 
-        var typeface = new Typeface("Segoe UI");
-        for (int i = -maxTickX; i <= maxTickX; i++)
+        double MapX(double u) => (left + pad) + (u - xMin) * pxPerX;
+        double MapY(double v) => (bottom - pad) - (v - yMin) * pxPerY;
+
+        double oxLine = Math.Clamp(MapX(0), left + pad, right - pad);
+        double oyLine = Math.Clamp(MapY(0), top + pad, bottom - pad);
+
+        double stepX = ComputeSafeTickStep(xMin, xMax, shape.AxisTickStepX);
+        double stepY = ComputeSafeTickStep(yMin, yMax, shape.AxisTickStepY);
+
+        var explicitGridPen = new Pen(new SolidColorBrush(Color.FromArgb(46, 100, 116, 139)), 0.9);
+        explicitGridPen.Freeze();
+
+        int kMinX = (int)Math.Ceiling(xMin / stepX - 1e-9);
+        int kMaxX = (int)Math.Floor(xMax / stepX + 1e-9);
+        for (int k = kMinX; k <= kMaxX; k++)
         {
-            if (i == 0) continue;
-            double tx = ox + i * step;
-            dc.DrawLine(tickPen, new Point(tx, oy - 4), new Point(tx, oy + 4));
-            if (shape.ShowGridNumbers)
-                DrawLabel(dc, i.ToString(CultureInfo.InvariantCulture), tx - 5, oy + 6, 11, labelBrush, typeface);
+            double ux = Math.Abs(k * stepX) < 1e-10 ? 0.0 : k * stepX;
+            double gx = MapX(ux);
+            if (shape.ShowGridLines && Math.Abs(gx - oxLine) > 1.5)
+                dc.DrawLine(explicitGridPen, new Point(gx, top + 8), new Point(gx, bottom - 8));
         }
 
-        for (int j = -maxTickY; j <= maxTickY; j++)
+        int kMinY = (int)Math.Ceiling(yMin / stepY - 1e-9);
+        int kMaxY = (int)Math.Floor(yMax / stepY + 1e-9);
+        for (int k = kMinY; k <= kMaxY; k++)
         {
-            if (j == 0) continue;
-            double ty = oy - j * step;
-            dc.DrawLine(tickPen, new Point(ox - 4, ty), new Point(ox + 4, ty));
+            double uy = Math.Abs(k * stepY) < 1e-10 ? 0.0 : k * stepY;
+            double gy = MapY(uy);
+            if (shape.ShowGridLines && Math.Abs(gy - oyLine) > 1.5)
+                dc.DrawLine(explicitGridPen, new Point(left + 8, gy), new Point(right - 8, gy));
+        }
+
+        dc.DrawLine(pen, new Point(left + 4, oyLine), new Point(right - 2, oyLine));
+        DrawArrowHead(dc, labelBrush, new Point(left + 4, oyLine), new Point(right - 2, oyLine), 11);
+
+        dc.DrawLine(pen, new Point(oxLine, bottom - 4), new Point(oxLine, top + 2));
+        DrawArrowHead(dc, labelBrush, new Point(oxLine, bottom - 4), new Point(oxLine, top + 2), 11);
+
+        for (int k = kMinX; k <= kMaxX; k++)
+        {
+            double ux = Math.Abs(k * stepX) < 1e-10 ? 0.0 : k * stepX;
+            if (Math.Abs(ux) < 1e-9 && xMin <= 0 && xMax >= 0) continue;
+            double tx = MapX(ux);
+            dc.DrawLine(tickPen, new Point(tx, oyLine - 4), new Point(tx, oyLine + 4));
             if (shape.ShowGridNumbers)
-                DrawLabel(dc, j.ToString(CultureInfo.InvariantCulture), ox + 7, ty - 7, 11, labelBrush, typeface);
+                DrawLabel(dc, FormatAxisTick(ux), tx - 7, oyLine + 6, 10.5, labelBrush, typeface);
+        }
+
+        for (int k = kMinY; k <= kMaxY; k++)
+        {
+            double uy = Math.Abs(k * stepY) < 1e-10 ? 0.0 : k * stepY;
+            if (Math.Abs(uy) < 1e-9 && yMin <= 0 && yMax >= 0) continue;
+            double ty = MapY(uy);
+            dc.DrawLine(tickPen, new Point(oxLine - 4, ty), new Point(oxLine + 4, ty));
+            if (shape.ShowGridNumbers)
+                DrawLabel(dc, FormatAxisTick(uy), oxLine + 7, ty - 7, 10.5, labelBrush, typeface);
         }
 
         if (shape.ShowAxisNames)
         {
-            DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
-            DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
-            DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
+            if (xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0)
+                DrawLabel(dc, "O", oxLine - 14, oyLine + 4, 12, labelBrush, typeface);
+            DrawLabel(dc, "x", right - 14, oyLine + 6, 13, labelBrush, typeface);
+            DrawLabel(dc, "y", oxLine + 10, top + 2, 13, labelBrush, typeface);
         }
+    }
+
+    private static double ComputeSafeTickStep(double minVal, double maxVal, double requested)
+    {
+        double step = requested > 1e-6 ? requested : 1.0;
+        double span = Math.Max(1e-3, maxVal - minVal);
+        while (span / step > 44.0)
+            step *= 2.0;
+        return step;
+    }
+
+    private static string FormatAxisTick(double val)
+    {
+        if (Math.Abs(val) < 1e-9) return "0";
+        return Math.Abs(val) >= 1000 || Math.Abs(val) < 0.01
+            ? val.ToString("0.##", CultureInfo.InvariantCulture)
+            : val.ToString("0.###", CultureInfo.InvariantCulture);
     }
 
     private static void DrawLabel(DrawingContext dc, string text, double x, double y, double size, Brush brush, Typeface tf)
@@ -363,7 +466,9 @@ public static class ShapeRenderer
             ShapeKind = kind,
             StrokeColorHex = strokeHex,
             FillColorHex = fillHex,
-            StrokeThickness = thickness
+            StrokeThickness = thickness,
+            IsDashed = kind == ShapeKind.DashedLine,
+            LineDashPattern = kind == ShapeKind.DashedLine ? "Dash" : "Solid"
         };
 
         if (kind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)

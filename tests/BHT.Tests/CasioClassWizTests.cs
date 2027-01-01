@@ -98,4 +98,73 @@ public class CasioClassWizTests
         string ratio = CasioClassWizEngine.SolveRatio(3, 4, 20);
         Assert.Contains("X = 15", ratio);
     }
+
+    [Fact]
+    public void ClassWiz_V110_ExtendedFx580VnxFunctions_WorkAccurately()
+    {
+        // Hyperbolic, DMS, calculus inside evaluator, Euler e preservation under var E
+        Assert.Equal(1.0, CasioMathEvaluator.Evaluate("sinh(0) + cosh(0)", true, 0), 6);
+        Assert.Equal(0.0, CasioMathEvaluator.Evaluate("atanh(0)", true, 0), 6);
+        Assert.Equal(Math.E, CasioMathEvaluator.Evaluate("e^1", true, 0, new Dictionary<string, double> { ["E"] = 5 }), 6);
+        Assert.Equal(9.0, CasioMathEvaluator.Evaluate("int(x^2, 0, 3)", true, 0), 4);
+        Assert.Equal(15.0, CasioMathEvaluator.Evaluate("sum(x, 1, 5)", true, 0), 6);
+        Assert.Equal(12.0, CasioMathEvaluator.Evaluate("diff(x^3, 2)", true, 0), 3);
+        Assert.Equal(1.5, CasioMathEvaluator.Evaluate("1°30'0\"", true, 0), 6);
+
+        // Pol & Rec
+        var pol = CasioClassWizExtended.ComputePol(3, 4, true);
+        Assert.Equal(5.0, pol.R, 6);
+        var rec = CasioClassWizExtended.ComputeRec(2, 60, true);
+        Assert.Equal(1.0, rec.X, 6);
+        Assert.Equal(Math.Sqrt(3), rec.Y, 6);
+
+        // Mixed fraction, Engineering, Base-N Bitwise
+        Assert.Contains("2 3/4", CasioClassWizExtended.ToMixedFractionString(2.75));
+        string bit = CasioClassWizExtended.ComputeBaseNOperation("1100", 2, "1010", 2, "AND");
+        Assert.Contains("DEC: 8", bit);
+
+        // 3x3 Matrix Determinant & Inverse
+        double[,] m3 = { { 1, 2, 3 }, { 0, 1, 4 }, { 5, 6, 0 } };
+        Assert.Equal(1.0, CasioClassWizEngine.Determinant(m3), 6);
+        var inv3 = CasioClassWizEngine.InverseMatrix(m3);
+        var eye3 = CasioClassWizEngine.MultiplyMatrix(m3, inv3);
+        Assert.Equal(1.0, eye3[1, 1], 5);
+        Assert.Equal(0.0, eye3[0, 2], 5);
+
+        // 2-Variable Linear Regression
+        string reg = CasioClassWizExtended.ComputeStatistics2VarRegression(new double[] { 1, 2, 3 }, new double[] { 3, 5, 7 }, "Linear");
+        Assert.Contains("a = 1", reg);
+        Assert.Contains("b = 2", reg);
+        Assert.Contains("r = 1", reg);
+
+        // Extended Distributions
+        Assert.Equal(0.0, CasioClassWizExtended.InverseNormalCdf(0.5, 0, 1), 6);
+        Assert.Equal(1.96, CasioClassWizExtended.InverseNormalCdf(0.975, 0, 1), 2);
+        Assert.Equal(0.75, CasioClassWizExtended.BinomialCdf(1, 2, 0.5), 6);
+        Assert.Equal(Math.Exp(-1), CasioClassWizExtended.PoissonCdf(0, 1), 6);
+
+        // Quartic (x-1)(x-2)(x-3)(x-4)=0 & Cubic Inequality (x-1)(x-2)(x-3)>0
+        string q4 = CasioClassWizExtended.SolveQuartic(1, -10, 35, -50, 24);
+        Assert.Contains("4", q4);
+        Assert.Contains("3", q4);
+        Assert.Contains("2", q4);
+        Assert.Contains("1", q4);
+
+        string ineq3 = CasioClassWizExtended.SolveCubicInequality(1, -6, 11, -6, ">");
+        Assert.Contains("1 < x < 2", ineq3);
+        Assert.Contains("x > 3", ineq3);
+
+        // Verify TRUE/FALSE & Spreadsheet A1:D5
+        var vTrue = CasioClassWizExtended.EvaluateVerify("sin(30)^2 + cos(30)^2", "=", "1", true, 0);
+        Assert.True(vTrue.IsTrue);
+        var sheet = CasioClassWizExtended.EvaluateSpreadsheet(new Dictionary<string, string>
+        {
+            ["A1"] = "2",
+            ["A2"] = "4",
+            ["A3"] = "=SUM(A1:A2)",
+            ["B1"] = "=A3*3"
+        }, true);
+        Assert.Equal(6.0, sheet["A3"], 6);
+        Assert.Equal(18.0, sheet["B1"], 6);
+    }
 }

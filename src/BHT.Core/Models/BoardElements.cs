@@ -39,6 +39,36 @@ public abstract class BoardElement
     }
 }
 
+public sealed class GraphFunctionSpec
+{
+    public string Expression { get; set; } = string.Empty;
+    public string ColorHex { get; set; } = "#FF1D4ED8";
+
+    public GraphFunctionSpec Clone() => new()
+    {
+        Expression = Expression,
+        ColorHex = ColorHex
+    };
+}
+
+public sealed class GraphPointSpec
+{
+    public string Label { get; set; } = "A";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public string ColorHex { get; set; } = "#FF7C3AED";
+    public bool ShowProjections { get; set; } = true;
+
+    public GraphPointSpec Clone() => new()
+    {
+        Label = Label,
+        X = X,
+        Y = Y,
+        ColorHex = ColorHex,
+        ShowProjections = ShowProjections
+    };
+}
+
 public sealed class ShapeElement : BoardElement
 {
     public ShapeKind ShapeKind { get; set; } = ShapeKind.Rectangle;
@@ -64,6 +94,21 @@ public sealed class ShapeElement : BoardElement
     public double ArrowHeadSize { get; set; } = 12.0;
     public string LineDashPattern { get; set; } = "Solid"; // Solid, Dash, Dot, DashDot
     public double CurveBulge { get; set; } = -0.35;
+
+    // Function graph metadata (used when ShapeKind == CoordinateAxis for a plotted graph)
+    public List<GraphFunctionSpec> GraphFunctions { get; set; } = new();
+    public List<GraphPointSpec> GraphPoints { get; set; } = new();
+    public string GraphConnectPointsMode { get; set; } = "None"; // None, Polyline, Smooth, ClosedPolygon
+    public string GraphConnectColorHex { get; set; } = "#FF7C3AED";
+    public bool AxisUseExplicitBounds { get; set; }
+    public double GraphXMin { get; set; } = -6.0;
+    public double GraphXMax { get; set; } = 6.0;
+    public double AxisYMin { get; set; } = -5.0;
+    public double AxisYMax { get; set; } = 5.0;
+    public double AxisTickStepX { get; set; } = 1.0;
+    public double AxisTickStepY { get; set; } = 1.0;
+    public double GraphCurveThickness { get; set; } = 3.2;
+    public bool GraphCurveDashed { get; set; }
 
     public override BoardElement Clone(bool newId = false) => new ShapeElement
     {
@@ -97,7 +142,20 @@ public sealed class ShapeElement : BoardElement
         ShowArrowAtStart = ShowArrowAtStart,
         ArrowHeadSize = ArrowHeadSize,
         LineDashPattern = LineDashPattern,
-        CurveBulge = CurveBulge
+        CurveBulge = CurveBulge,
+        GraphFunctions = GraphFunctions.Select(f => f.Clone()).ToList(),
+        GraphPoints = GraphPoints.Select(p => p.Clone()).ToList(),
+        GraphConnectPointsMode = GraphConnectPointsMode,
+        GraphConnectColorHex = GraphConnectColorHex,
+        AxisUseExplicitBounds = AxisUseExplicitBounds,
+        GraphXMin = GraphXMin,
+        GraphXMax = GraphXMax,
+        AxisYMin = AxisYMin,
+        AxisYMax = AxisYMax,
+        AxisTickStepX = AxisTickStepX,
+        AxisTickStepY = AxisTickStepY,
+        GraphCurveThickness = GraphCurveThickness,
+        GraphCurveDashed = GraphCurveDashed
     };
 }
 

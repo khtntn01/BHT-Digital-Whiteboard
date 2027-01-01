@@ -20,17 +20,23 @@ public static class CasioMathEvaluator
             .Replace("÷", "/")
             .Replace("−", "-")
             .Replace("√", "sqrt")
+            .Replace("∛", "cbrt")
             .Replace("π", "pi")
-            .Replace("Ran#", Random.Shared.NextDouble().ToString("0.###", CultureInfo.InvariantCulture))
+            .Replace("Ran#", Random.Shared.NextDouble().ToString("0.######", CultureInfo.InvariantCulture))
+            .Replace("PreAns", $"({ansValue.ToString("R", CultureInfo.InvariantCulture)})")
             .Replace("Ans", $"({ansValue.ToString("R", CultureInfo.InvariantCulture)})")
             .Replace("ans", $"({ansValue.ToString("R", CultureInfo.InvariantCulture)})");
 
-        // Evaluate 2-arg Casio ClassWiz helpers like GCD(12,18), LCM(4,6), nPr(5,2), nCr(5,2), logb(2,8)
-        pre = PreprocessTwoArgHelpers(pre, isDegreeMode, ansValue, variables);
+        // Convert Casio DMS literals like 1°30'0" or 1°30' before function parsing
+        pre = PreprocessDmsLiterals(pre, isDegreeMode);
+
+        // Evaluate 2-arg and 3-arg Casio ClassWiz helpers before variable substitution so X inside int/diff/sum works
+        pre = PreprocessCasioFunctions(pre, isDegreeMode, ansValue, variables);
 
         if (variables != null && variables.Count > 0)
         {
-            pre = System.Text.RegularExpressions.Regex.Replace(pre, @"\b([A-FMXYa-fmxy])\b", m =>
+            // Keep lowercase 'e' strictly as Euler's constant (fx-580VN X uses uppercase E for variable E)
+            pre = System.Text.RegularExpressions.Regex.Replace(pre, @"\b([A-FMXYa-df-mxy])\b", m =>
             {
                 string key = m.Groups[1].Value.ToUpperInvariant();
                 if (variables.TryGetValue(key, out double val))
@@ -59,34 +65,224 @@ public static class CasioMathEvaluator
         return result;
     }
 
-    private static string PreprocessTwoArgHelpers(string s, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    private static string PreprocessDmsLiterals(string s, bool isDegreeMode)
     {
-        var rx = new System.Text.RegularExpressions.Regex(@"\b(gcd|lcm|npr|ncr|logb|root)\s*\(([^,()]+),\s*([^()]+)\)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        for (int pass = 0; pass < 8; pass++)
-        {
-            bool changed = false;
-            s = rx.Replace(s, m =>
+        // Match full 1°30'15.5" or 1°30' or standalone 30°
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            @"(-?\d+(?:\.\d+)?)°(\d+(?:\.\d+)?)'(?:(\d+(?:\.\d+)?)""?)?",
+            m =>
             {
-                changed = true;
-                string fn = m.Groups[1].Value.ToLowerInvariant();
-                double a = Evaluate(m.Groups[2].Value, isDegree, ans, vars);
-                double b = Evaluate(m.Groups[3].Value, isDegree, ans, vars);
-                double r = fn switch
-                {
-                    "gcd" => CasioClassWizEngine.Gcd((long)Math.Round(a), (long)Math.Round(b)),
-                    "lcm" => CasioClassWizEngine.Lcm((long)Math.Round(a), (long)Math.Round(b)),
-                    "npr" => CasioClassWizEngine.NPr((int)Math.Round(a), (int)Math.Round(b)),
-                    "ncr" => CasioClassWizEngine.NCr((int)Math.Round(a), (int)Math.Round(b)),
-                    "logb" => Math.Log(b) / Math.Log(a),
-                    "root" => Math.Pow(b, 1.0 / a),
-                    _ => double.NaN
-                };
-                return $"({r.ToString("R", CultureInfo.InvariantCulture)})";
+                double d = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                double min = double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+                double sec = m.Groups[3].Success ? double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) : 0;
+                double sign = d < 0 ? -1.0 : 1.0;
+                double val = sign * (Math.Abs(d) + min / 60.0 + sec / 3600.0);
+                if (!isDegreeMode) val *= Math.PI / 180.0;
+                return $"({val.ToString("R", CultureInfo.InvariantCulture)})";
             });
-            if (!changed) break;
+
+        s = System.Text.RegularExpressions.Regex.Replace(s,
+            @"(-?\d+(?:\.\d+)?)°",
+            m =>
+            {
+                double d = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                if (!isDegreeMode) d *= Math.PI / 180.0;
+                return $"({d.ToString("R", CultureInfo.InvariantCulture)})";
+            });
+        return s;
+    }
+
+    private static string PreprocessCasioFunctions(string s, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    {
+        string[] fnNames = { "gcd", "lcm", "npr", "ncr", "logb", "root", "ranint", "pol", "rec", "int", "diff", "sum" };
+        for (int pass = 0; pass < 10; pass++)
+        {
+            bool replacedAny = false;
+            int idx = 0;
+            while (idx < s.Length)
+            {
+                string? matchedFn = null;
+                int openParenIdx = -1;
+
+                foreach (var fn in fnNames)
+                {
+                    if (idx + fn.Length < s.Length &&
+                        string.Compare(s, idx, fn, 0, fn.Length, StringComparison.OrdinalIgnoreCase) == 0 &&
+                        (idx == 0 || !char.IsLetterOrDigit(s[idx - 1])))
+                    {
+                        int j = idx + fn.Length;
+                        while (j < s.Length && char.IsWhiteSpace(s[j])) j++;
+                        if (j < s.Length && s[j] == '(')
+                        {
+                            matchedFn = fn;
+                            openParenIdx = j;
+                            break;
+                        }
+                    }
+                }
+
+                if (matchedFn == null)
+                {
+                    idx++;
+                    continue;
+                }
+
+                if (!TryExtractBalancedArgs(s, openParenIdx, out var args, out int closeIdx))
+                {
+                    idx = openParenIdx + 1;
+                    continue;
+                }
+
+                // Wait until inner nested multi-arg helpers inside arguments don't block split, or evaluate directly
+                string replacement = EvaluateCasioHelperCall(matchedFn, args, isDegree, ans, vars);
+                s = string.Concat(s.AsSpan(0, idx), replacement, s.AsSpan(closeIdx + 1));
+                replacedAny = true;
+                idx += replacement.Length;
+            }
+            if (!replacedAny) break;
         }
         return s;
+    }
+
+    private static bool TryExtractBalancedArgs(string s, int openParenIdx, out List<string> args, out int closeIdx)
+    {
+        args = new List<string>();
+        closeIdx = -1;
+        int depth = 0;
+        int argStart = openParenIdx + 1;
+        for (int i = openParenIdx; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == '(') depth++;
+            else if (c == ')')
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    args.Add(s[argStart..i].Trim());
+                    closeIdx = i;
+                    return true;
+                }
+            }
+            else if (depth == 1 && (c == ',' || c == ';'))
+            {
+                args.Add(s[argStart..i].Trim());
+                argStart = i + 1;
+            }
+        }
+        return false;
+    }
+
+    private static string EvaluateCasioHelperCall(string fn, List<string> args, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    {
+        double r = double.NaN;
+        switch (fn)
+        {
+            case "gcd" when args.Count == 2:
+                r = CasioClassWizEngine.Gcd((long)Math.Round(Evaluate(args[0], isDegree, ans, vars)), (long)Math.Round(Evaluate(args[1], isDegree, ans, vars)));
+                break;
+            case "lcm" when args.Count == 2:
+                r = CasioClassWizEngine.Lcm((long)Math.Round(Evaluate(args[0], isDegree, ans, vars)), (long)Math.Round(Evaluate(args[1], isDegree, ans, vars)));
+                break;
+            case "npr" when args.Count == 2:
+                r = CasioClassWizEngine.NPr((int)Math.Round(Evaluate(args[0], isDegree, ans, vars)), (int)Math.Round(Evaluate(args[1], isDegree, ans, vars)));
+                break;
+            case "ncr" when args.Count == 2:
+                r = CasioClassWizEngine.NCr((int)Math.Round(Evaluate(args[0], isDegree, ans, vars)), (int)Math.Round(Evaluate(args[1], isDegree, ans, vars)));
+                break;
+            case "logb" when args.Count == 2:
+            {
+                double a = Evaluate(args[0], isDegree, ans, vars);
+                double b = Evaluate(args[1], isDegree, ans, vars);
+                if (a <= 0 || Math.Abs(a - 1) < 1e-12 || b <= 0) throw new ArithmeticException("Math ERROR");
+                r = Math.Log(b) / Math.Log(a);
+                break;
+            }
+            case "root" when args.Count == 2:
+            {
+                double n = Evaluate(args[0], isDegree, ans, vars);
+                double x = Evaluate(args[1], isDegree, ans, vars);
+                if (Math.Abs(n) < 1e-12) throw new ArithmeticException("Math ERROR");
+                r = x < 0 && Math.Abs(Math.Round(n) - n) < 1e-9 && ((long)Math.Round(n) % 2 != 0)
+                    ? -Math.Pow(-x, 1.0 / n)
+                    : Math.Pow(x, 1.0 / n);
+                break;
+            }
+            case "ranint" when args.Count == 2:
+            {
+                int a = (int)Math.Round(Evaluate(args[0], isDegree, ans, vars));
+                int b = (int)Math.Round(Evaluate(args[1], isDegree, ans, vars));
+                if (a > b) (a, b) = (b, a);
+                r = Random.Shared.Next(a, b + 1);
+                break;
+            }
+            case "pol" when args.Count == 2:
+            {
+                double x = Evaluate(args[0], isDegree, ans, vars);
+                double y = Evaluate(args[1], isDegree, ans, vars);
+                r = Math.Sqrt(x * x + y * y);
+                break;
+            }
+            case "rec" when args.Count == 2:
+            {
+                double radVal = Evaluate(args[0], isDegree, ans, vars);
+                double theta = Evaluate(args[1], isDegree, ans, vars);
+                double rad = isDegree ? theta * Math.PI / 180.0 : theta;
+                r = radVal * Math.Cos(rad);
+                break;
+            }
+            case "int" when args.Count == 3:
+            {
+                double a = Evaluate(args[1], isDegree, ans, vars);
+                double b = Evaluate(args[2], isDegree, ans, vars);
+                r = DefiniteIntegralWithVars(args[0], a, b, isDegree, ans, vars);
+                break;
+            }
+            case "diff" when args.Count == 2:
+            {
+                double x0 = Evaluate(args[1], isDegree, ans, vars);
+                const double h = 1e-5;
+                double fPlus = EvalWithX(args[0], x0 + h, isDegree, ans, vars);
+                double fMinus = EvalWithX(args[0], x0 - h, isDegree, ans, vars);
+                r = (fPlus - fMinus) / (2 * h);
+                break;
+            }
+            case "sum" when args.Count == 3:
+            {
+                int a = (int)Math.Round(Evaluate(args[1], isDegree, ans, vars));
+                int b = (int)Math.Round(Evaluate(args[2], isDegree, ans, vars));
+                if (b < a || b - a > 100_000) throw new ArithmeticException("Math ERROR");
+                double total = 0;
+                for (int k = a; k <= b; k++)
+                    total += EvalWithX(args[0], k, isDegree, ans, vars);
+                r = total;
+                break;
+            }
+            default:
+                throw new FormatException($"Số lượng tham số hàm {fn}(...) không hợp lệ.");
+        }
+
+        return $"({r.ToString("R", CultureInfo.InvariantCulture)})";
+    }
+
+    private static double EvalWithX(string expr, double x, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    {
+        var d = vars != null ? new Dictionary<string, double>(vars, StringComparer.OrdinalIgnoreCase) : new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        d["X"] = x;
+        return Evaluate(expr, isDegree, ans, d);
+    }
+
+    private static double DefiniteIntegralWithVars(string expr, double a, double b, bool isDegree, double ans, IReadOnlyDictionary<string, double>? vars)
+    {
+        const int n = 200;
+        double h = (b - a) / n;
+        double sum = EvalWithX(expr, a, isDegree, ans, vars) + EvalWithX(expr, b, isDegree, ans, vars);
+        for (int i = 1; i < n; i++)
+        {
+            double w = (i % 2 == 0) ? 2.0 : 4.0;
+            sum += w * EvalWithX(expr, a + i * h, isDegree, ans, vars);
+        }
+        return sum * h / 3.0;
     }
 
     public static string FormatResult(double value)
@@ -304,12 +500,21 @@ public static class CasioMathEvaluator
                 "asin" => isDegree ? Math.Asin(arg) * 180.0 / Math.PI : Math.Asin(arg),
                 "acos" => isDegree ? Math.Acos(arg) * 180.0 / Math.PI : Math.Acos(arg),
                 "atan" => isDegree ? Math.Atan(arg) * 180.0 / Math.PI : Math.Atan(arg),
+                "sinh" => Math.Sinh(arg),
+                "cosh" => Math.Cosh(arg),
+                "tanh" => Math.Tanh(arg),
+                "asinh" => Math.Asinh(arg),
+                "acosh" => arg < 1.0 ? throw new ArithmeticException("Math ERROR") : Math.Acosh(arg),
+                "atanh" => Math.Abs(arg) >= 1.0 ? throw new ArithmeticException("Math ERROR") : Math.Atanh(arg),
                 "sqrt" => arg < 0 ? throw new ArithmeticException("Math ERROR") : Math.Sqrt(arg),
                 "cbrt" => Math.Cbrt(arg),
                 "log" => arg <= 0 ? throw new ArithmeticException("Math ERROR") : Math.Log10(arg),
                 "ln" => arg <= 0 ? throw new ArithmeticException("Math ERROR") : Math.Log(arg),
                 "exp" => Math.Exp(arg),
                 "abs" => Math.Abs(arg),
+                "rnd" => Math.Round(arg, 10, MidpointRounding.AwayFromZero),
+                "intg" => Math.Floor(arg),
+                "intp" => Math.Truncate(arg),
                 _ => throw new FormatException($"Hàm không hỗ trợ: {tok.Text}")
             };
         }
