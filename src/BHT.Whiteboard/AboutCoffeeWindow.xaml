@@ -250,7 +250,7 @@
                                         Padding="8,4" FontSize="11" Click="BtnFetchOpenAiModels_Click" ToolTip="Tải danh sách model mới nhất từ OpenAI API"/>
                             </Grid>
 
-                            <TextBlock x:Name="TxtApiStatus" Text="Nhập API Key để dùng Gemini 4 / Gemini 3.8 hoặc GPT-6 mới nhất."
+                            <TextBlock x:Name="TxtApiStatus" Text="Nhập API Key để dùng Gemini 2.5 / GPT-4.1 / o4-mini mới nhất (hoặc bấm 🔄 Model để cập nhật từ API)."
                                        FontSize="11" Foreground="#FF64748B" Margin="0,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
@@ -280,10 +280,10 @@
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="36,0,0,2">
                                     <Border Background="#FFE0F2FE" CornerRadius="6" Padding="8,2" Margin="0,0,8,0">
-                                        <TextBlock x:Name="TxtAppVersionBadge" Text="Phiên bản v1.10.1" FontSize="11.5" FontWeight="Bold" Foreground="#FF0369A1"/>
+                                        <TextBlock x:Name="TxtAppVersionBadge" Text="Phiên bản v1.10.2" FontSize="11.5" FontWeight="Bold" Foreground="#FF0369A1"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock x:Name="TxtUpdateInfo" Text="Ngày phát hành: 2026-12-20 • Tự động kiểm tra bản mới từ GitHub (khtntn01/BHT-Digital-Whiteboard)"
+                                <TextBlock x:Name="TxtUpdateInfo" Text="Bản phát hành v1.10.2 • Tự động kiểm tra bản mới từ GitHub (khtntn01/BHT-Digital-Whiteboard)"
                                            FontSize="11.5" Foreground="#FF64748B" Margin="36,2,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </DockPanel>

@@ -175,13 +175,6 @@
                                 <CheckBox x:Name="ChkPressure" Content="Nhận diện lực nhấn bút" IsChecked="True" Margin="0,2" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
                                 <CheckBox x:Name="ChkTilt" Content="Nhận diện độ nghiêng bút" IsChecked="True" Margin="0,2" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
                                 <CheckBox x:Name="ChkPalmRejection" Content="Chống tì tay (Palm Rejection)" IsChecked="True" Margin="0,2,0,6" Checked="InkOption_Changed" Unchecked="InkOption_Changed"/>
-
-                                <Border Background="#FFF0FDF4" BorderBrush="#FF86EFAC" BorderThickness="1" CornerRadius="6" Padding="7,5" Margin="0,2,0,0">
-                                    <StackPanel>
-                                        <CheckBox x:Name="ChkPenAutoBeautify" Content="✨ Tự động chuyển chữ viết → đánh máy" FontWeight="SemiBold" Foreground="#FF166534" Checked="ChkPenAutoBeautify_Changed" Unchecked="ChkPenAutoBeautify_Changed"/>
-                                        <TextBlock Text="Khi ngừng viết ~1.4s, chữ viết tay tự căn thẳng hàng theo font đã chọn." FontSize="10.5" Foreground="#FF15803D" TextWrapping="Wrap" Margin="18,2,0,0"/>
-                                    </StackPanel>
-                                </Border>
                             </StackPanel>
 
                             <!-- 2. ERASER PROPERTIES -->
@@ -513,12 +506,43 @@
                                             </StackPanel>
                                         </Grid>
                                         <StackPanel x:Name="SelArrowExtra" Visibility="Collapsed" Margin="0,0,0,4">
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="6"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="Kiểu đầu 1 (p₁):" FontSize="11"/>
+                                                    <ComboBox x:Name="CmbSelArrowStartStyle" SelectedIndex="0" SelectionChanged="SelShapeProp_Changed">
+                                                        <ComboBoxItem Content="Không (─)" Tag="None"/>
+                                                        <ComboBoxItem Content="Tam giác đặc (◂)" Tag="Triangle"/>
+                                                        <ComboBoxItem Content="Chữ V mở (‹)" Tag="OpenV"/>
+                                                        <ComboBoxItem Content="Mũi tên nhọn (⮜)" Tag="Stealth"/>
+                                                        <ComboBoxItem Content="Chấm tròn đặc (●)" Tag="Dot"/>
+                                                        <ComboBoxItem Content="Chấm tròn rỗng (○)" Tag="OpenDot"/>
+                                                        <ComboBoxItem Content="Gạch vuông góc (├)" Tag="Bar"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Kiểu đầu 2 (p₂):" FontSize="11"/>
+                                                    <ComboBox x:Name="CmbSelArrowEndStyle" SelectedIndex="0" SelectionChanged="SelShapeProp_Changed">
+                                                        <ComboBoxItem Content="Không (─)" Tag="None"/>
+                                                        <ComboBoxItem Content="Tam giác đặc (▸)" Tag="Triangle"/>
+                                                        <ComboBoxItem Content="Chữ V mở (›)" Tag="OpenV"/>
+                                                        <ComboBoxItem Content="Mũi tên nhọn (➤)" Tag="Stealth"/>
+                                                        <ComboBoxItem Content="Chấm tròn đặc (●)" Tag="Dot"/>
+                                                        <ComboBoxItem Content="Chấm tròn rỗng (○)" Tag="OpenDot"/>
+                                                        <ComboBoxItem Content="Gạch vuông góc (┤)" Tag="Bar"/>
+                                                    </ComboBox>
+                                                </StackPanel>
+                                            </Grid>
                                             <DockPanel Margin="0,0,0,2">
                                                 <TextBlock x:Name="TxtSelArrowHeadVal" DockPanel.Dock="Right" Text="12 px" FontSize="11"/>
                                                 <TextBlock Text="Cỡ đầu mũi tên:" FontSize="11"/>
                                             </DockPanel>
                                             <Slider x:Name="SldSelArrowHead" Minimum="6" Maximum="32" Value="12" ValueChanged="SelShapeProp_Changed"/>
-                                            <CheckBox x:Name="ChkSelArrowBoth" Content="Mũi tên 2 đầu (↔)" Margin="0,3,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                            <CheckBox x:Name="ChkSelArrowBoth" Content="Mũi tên 2 đầu (↔)" Visibility="Collapsed" Margin="0,3,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                         </StackPanel>
                                     </StackPanel>
 
@@ -574,7 +598,8 @@
                                     <StackPanel x:Name="SelAxisProps" Visibility="Collapsed" Margin="0,0,0,6">
                                         <CheckBox x:Name="ChkSelAxisNumbers" Content="Hiện số trên trục Oxy" Margin="0,0,0,3" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                         <CheckBox x:Name="ChkSelAxisGrid" Content="Hiện lưới ô vuông Oxy" Margin="0,0,0,3" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
-                                        <CheckBox x:Name="ChkSelAxisNames" Content="Hiện chữ O, x, y trên trục" Margin="0,0,0,4" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelAxisNames" Content="Hiện chữ x, y trên trục" Margin="0,0,0,3" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
+                                        <CheckBox x:Name="ChkSelAxisOrigin" Content="Hiện điểm gốc tọa độ O" IsChecked="True" Margin="0,0,0,4" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                         <Grid Margin="0,0,0,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -743,6 +768,7 @@
                                             <Button Content="180°" Style="{StaticResource ActionButtonStyle}" Padding="6,2" Margin="0,0,3,2" FontSize="10.5" Click="SelShapeAnglePreset_Click" Tag="180"/>
                                         </WrapPanel>
                                     </StackPanel>
+                                    <CheckBox x:Name="ChkSelSpecialPoints" Visibility="Collapsed" Content="Hiện điểm đặc biệt (tâm / đỉnh)" Margin="0,4,0,2" Checked="SelShapeProp_Changed" Unchecked="SelShapeProp_Changed"/>
                                     <CheckBox x:Name="ChkSelShapeDashed" Visibility="Collapsed"/>
                                 </StackPanel>
 
@@ -925,7 +951,7 @@
                                     <ToggleButton x:Name="ShapeCircle" Content="◯ Tròn" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Circle"/>
                                     <ToggleButton x:Name="ShapeEllipse" Content="⬭ Elip" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Ellipse"/>
                                     <ToggleButton x:Name="ShapeSquare" Content="□ Vuông" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Square"/>
-                                    <ToggleButton x:Name="ShapeRectangle" Content="▭ Chữ nhật" IsChecked="True" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Rectangle"/>
+                                    <ToggleButton x:Name="ShapeRectangle" Content="▭ Chữ nhật" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Rectangle"/>
                                     <ToggleButton x:Name="ShapeTriangle" Content="△ Tam giác" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Triangle"/>
                                     <ToggleButton x:Name="ShapePolygon" Content="⬡ Đa giác" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Polygon"/>
                                     <ToggleButton x:Name="ShapeCurve" Content="⌒ Đường cong" Style="{StaticResource PillToggleStyle}" Margin="0,0,4,4" Padding="7,4" Click="ShapeSelect_Click" Tag="Curve"/>
@@ -1161,9 +1187,10 @@
                                 </Grid>
 
                                 <DockPanel Margin="0,0,0,4">
-                                    <CheckBox x:Name="ChkGraphGridLines" Content="Lưới ô" IsChecked="True" Margin="0,0,8,0" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
-                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Số trục" IsChecked="True" Margin="0,0,8,0" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
-                                    <CheckBox x:Name="ChkGraphAxisNames" Content="O,x,y" IsChecked="True" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
+                                    <CheckBox x:Name="ChkGraphGridLines" Content="Lưới ô" IsChecked="True" Margin="0,0,6,0" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
+                                    <CheckBox x:Name="ChkGraphAxisNumbers" Content="Số trục" IsChecked="True" Margin="0,0,6,0" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
+                                    <CheckBox x:Name="ChkGraphAxisNames" Content="x,y" IsChecked="True" Margin="0,0,6,0" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
+                                    <CheckBox x:Name="ChkGraphOriginO" Content="Điểm O" IsChecked="True" Checked="PropGraphOption_Changed" Unchecked="PropGraphOption_Changed"/>
                                 </DockPanel>
 
                                 <DockPanel Margin="0,0,0,5">
@@ -1221,7 +1248,7 @@
                                 <DockPanel Margin="0,0,0,5">
                                     <Button DockPanel.Dock="Right" Content="🗑 Xóa" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="3,0,0,0" FontSize="11" Click="BtnClearGraphPoints_Click" ToolTip="Xóa tất cả điểm trong danh sách"/>
                                     <Button DockPanel.Dock="Right" Content="🔗 Nối" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="3,0,0,0" FontSize="11" Click="BtnConnectGraphPoints_Click" ToolTip="Nối các điểm đã vẽ theo kiểu đã chọn"/>
-                                    <ComboBox x:Name="CmbGraphConnectMode" SelectedIndex="1" FontSize="11" SelectionChanged="PropGraphOption_Changed">
+                                    <ComboBox x:Name="CmbGraphConnectMode" SelectedIndex="0" FontSize="11" SelectionChanged="PropGraphOption_Changed">
                                         <ComboBoxItem Content="Chỉ chấm điểm (Không nối)" Tag="None"/>
                                         <ComboBoxItem Content="Nối đoạn gấp khúc" Tag="Polyline"/>
                                         <ComboBoxItem Content="Đường cong mượt (Spline)" Tag="Smooth"/>
@@ -1355,20 +1382,18 @@
                                         </ComboBox>
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Chế độ phụ:" FontSize="11"/>
-                                        <ComboBox x:Name="CmbBeautifyMode" SelectedIndex="0" SelectionChanged="CmbBeautifyMode_SelectionChanged">
-                                            <ComboBoxItem Content="Đánh máy theo hàng" Tag="HandwritingToText"/>
-                                            <ComboBoxItem Content="Nét tay nhẹ" Tag="Light"/>
-                                            <ComboBoxItem Content="Nét tay tiêu chuẩn" Tag="Standard"/>
-                                            <ComboBoxItem Content="Thanh đậm" Tag="TeacherBoard"/>
+                                        <TextBlock Text="Chế độ xử lý vùng chọn:" FontSize="11"/>
+                                        <ComboBox x:Name="CmbBeautifyMode" SelectedIndex="2" SelectionChanged="CmbBeautifyMode_SelectionChanged">
+                                            <ComboBoxItem Content="Chuyển thành chữ đánh máy" Tag="HandwritingToText"/>
+                                            <ComboBoxItem Content="Làm đẹp nét tay nhẹ" Tag="Light"/>
+                                            <ComboBoxItem Content="Làm đẹp nét tay tiêu chuẩn" Tag="Standard"/>
+                                            <ComboBoxItem Content="Chữ viết bảng thanh đậm" Tag="TeacherBoard"/>
                                         </ComboBox>
                                     </StackPanel>
                                 </Grid>
 
-                                <CheckBox x:Name="ChkAutoBeautify" Content="Tự động chuyển khi ngừng viết" Margin="0,0,0,6" Checked="ChkAutoBeautify_Changed" Unchecked="ChkAutoBeautify_Changed"/>
-
                                 <WrapPanel Margin="0,0,0,8">
-                                    <Button Content="⌨ Chuyển sang đánh máy" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyPreview_Click"/>
+                                    <Button Content="✨ Làm đẹp / Đổi kiểu vùng chọn" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyPreview_Click"/>
                                     <Button Content="🎯 Khoanh vùng chữ" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyLasso_Click"/>
                                     <Button Content="↩ Hoàn nguyên nét gốc" Style="{StaticResource ActionButtonStyle}" Margin="0,0,4,4" Click="BtnBeautifyRevert_Click"/>
                                 </WrapPanel>

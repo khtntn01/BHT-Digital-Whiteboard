@@ -33,6 +33,9 @@ public sealed class SettingsService
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded != null)
                 {
+                    loaded.AutoBeautifyEnabled = false;
+                    loaded.GoogleModel = AppSettings.NormalizeGoogleModel(loaded.GoogleModel);
+                    loaded.OpenAiModel = AppSettings.NormalizeOpenAiModel(loaded.OpenAiModel);
                     Current = loaded;
                     return loaded;
                 }

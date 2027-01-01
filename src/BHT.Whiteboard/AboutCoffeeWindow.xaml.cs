@@ -14,18 +14,18 @@ public partial class AboutCoffeeWindow : Window
 
     private static readonly string[] DefaultGoogleModels =
     [
-        "gemini-4-carbon",
-        "gemini-helium",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite"
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash-lite"
     ];
 
     private static readonly string[] DefaultOpenAiModels =
     [
-        "gpt-6.3-astra",
-        "gpt-6.2-sol",
-        "gpt-6.1-terra",
-        "gpt-6-luna"
+        "gpt-4.1",
+        "gpt-4o",
+        "o4-mini",
+        "gpt-4.1-mini"
     ];
 
     public AboutCoffeeWindow(SettingsService? settingsService = null)
@@ -54,10 +54,10 @@ public partial class AboutCoffeeWindow : Window
         if (CmbAiProvider.SelectedIndex < 0) CmbAiProvider.SelectedIndex = 0;
 
         TxtGoogleApiKey.Text = s?.GoogleApiKey ?? "";
-        CmbGoogleModel.Text = string.IsNullOrWhiteSpace(s?.GoogleModel) ? "gemini-3.8-flash" : s.GoogleModel;
+        CmbGoogleModel.Text = AppSettings.NormalizeGoogleModel(s?.GoogleModel);
 
         TxtOpenAiApiKey.Text = s?.OpenAiApiKey ?? "";
-        CmbOpenAiModel.Text = string.IsNullOrWhiteSpace(s?.OpenAiModel) ? "gpt-6.2-sol" : s.OpenAiModel;
+        CmbOpenAiModel.Text = AppSettings.NormalizeOpenAiModel(s?.OpenAiModel);
     }
 
     private void BtnSaveApiSettings_Click(object sender, RoutedEventArgs e)
@@ -66,9 +66,9 @@ public partial class AboutCoffeeWindow : Window
         var s = _settingsService.Current;
         s.AiProvider = (CmbAiProvider.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Auto";
         s.GoogleApiKey = TxtGoogleApiKey.Text.Trim();
-        s.GoogleModel = string.IsNullOrWhiteSpace(CmbGoogleModel.Text) ? "gemini-3.8-flash" : CmbGoogleModel.Text.Trim();
+        s.GoogleModel = string.IsNullOrWhiteSpace(CmbGoogleModel.Text) ? AppSettings.DefaultGoogleModel : CmbGoogleModel.Text.Trim();
         s.OpenAiApiKey = TxtOpenAiApiKey.Text.Trim();
-        s.OpenAiModel = string.IsNullOrWhiteSpace(CmbOpenAiModel.Text) ? "gpt-6.2-sol" : CmbOpenAiModel.Text.Trim();
+        s.OpenAiModel = string.IsNullOrWhiteSpace(CmbOpenAiModel.Text) ? AppSettings.DefaultOpenAiModel : CmbOpenAiModel.Text.Trim();
         _settingsService.Save();
         TxtApiStatus.Text = $"✅ Đã lưu cấu hình AI ({s.AiProvider}) • Gemini: {s.GoogleModel} | OpenAI: {s.OpenAiModel}";
     }

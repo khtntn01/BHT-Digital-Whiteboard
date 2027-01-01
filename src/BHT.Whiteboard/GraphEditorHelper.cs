@@ -183,7 +183,8 @@ internal static class GraphEditorHelper
         StackPanel container,
         IList<GraphPointSpec> points,
         Action<int> onEditIndex,
-        Action<int> onRemoveIndex)
+        Action<int> onRemoveIndex,
+        Action<int>? onToggleVisibleIndex = null)
     {
         container.Children.Clear();
         if (points.Count == 0)
@@ -213,17 +214,36 @@ internal static class GraphEditorHelper
             DockPanel.SetDock(btnEdit, Dock.Right);
             btnEdit.Click += (_, _) => onEditIndex(idx);
 
+            Button? btnVis = null;
+            if (onToggleVisibleIndex != null)
+            {
+                btnVis = new Button
+                {
+                    Content = pt.IsVisible ? "👁" : "🚫",
+                    Width = 24,
+                    Height = 20,
+                    FontSize = 10,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(3, 0, 0, 0),
+                    ToolTip = pt.IsVisible ? "Ẩn điểm này trên đồ thị" : "Hiện lại điểm này trên đồ thị"
+                };
+                DockPanel.SetDock(btnVis, Dock.Right);
+                btnVis.Click += (_, _) => onToggleVisibleIndex(idx);
+            }
+
             var label = new TextBlock
             {
-                Text = $"{pt.Label}({pt.X:0.##}; {pt.Y:0.##})",
+                Text = pt.IsVisible ? $"{pt.Label}({pt.X:0.##}; {pt.Y:0.##})" : $"[Ẩn] {pt.Label}({pt.X:0.##}; {pt.Y:0.##})",
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 11,
+                Opacity = pt.IsVisible ? 1.0 : 0.48,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
 
             row.Children.Add(btnDel);
             row.Children.Add(btnEdit);
+            if (btnVis != null) row.Children.Add(btnVis);
             row.Children.Add(label);
             container.Children.Add(row);
         }

@@ -33,8 +33,6 @@ public partial class MainWindow : Window
     private readonly TeachingAssistantService _teachingAssistant = new();
     private readonly PresentationRevealController _revealController = new();
     private readonly LectureRecorderService _recorderService = new();
-    private readonly System.Windows.Threading.DispatcherTimer _autoBeautifyTimer;
-    private readonly List<Guid> _pendingAutoBeautifyIds = new();
 
     private int _activeBoardIndex;
     private bool _hasUnsavedChanges;
@@ -55,7 +53,6 @@ public partial class MainWindow : Window
     private readonly List<GraphFunctionSpec> _workingGraphFunctions = new();
     private readonly List<GraphPointSpec> _workingGraphPoints = new();
     private char _nextGraphPointLetter = 'A';
-    private bool _isSyncingAutoBeautifyCheck;
     private string _activeToolPanelKey = "Pen";
     private string? _inspectorTargetKey;
 
@@ -97,15 +94,8 @@ public partial class MainWindow : Window
 
         InkSurface.ViewportChanged += (_, _) => UpdateZoomLabel();
         InkSurface.BoardContentModified += (_, _) => MarkDirty();
-        InkSurface.StrokeCommitted += InkSurface_StrokeCommitted;
         InkSurface.LassoCompleted += InkSurface_LassoCompleted;
         QuickPenBlack.IsChecked = true;
-
-        _autoBeautifyTimer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(Math.Max(500, _settingsService.Current.AutoBeautifyIdleMs))
-        };
-        _autoBeautifyTimer.Tick += (_, _) => RunAutoBeautifyPending();
 
         KeyDown += MainWindow_KeyDown;
         Drop += MainWindow_Drop;
@@ -336,18 +326,83 @@ public partial class MainWindow : Window
     private void BuildPenPresets()
     {
         PenPresetsPanel.Children.Clear();
+        if (_settingsService.Current.FavoritePens.Count == 0)
+        {
+            PenPresetsPanel.Children.Add(new TextBlock
+            {
+                Text = "Chưa có bút yêu thích. Bấm '+ Lưu bút' để thêm.",
+                FontSize = 11,
+                Foreground = Brushes.SlateGray,
+                Margin = new Thickness(2)
+            });
+            return;
+        }
+
         foreach (var preset in _settingsService.Current.FavoritePens)
         {
-            var btn = new Button
+            var chip = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)),
+                Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
+                Margin = new Thickness(0, 0, 5, 5),
+                Padding = new Thickness(2, 1, 2, 1)
+            };
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var dot = new Border
+            {
+                Width = 9,
+                Height = 9,
+                CornerRadius = new CornerRadius(4.5),
+                Margin = new Thickness(4, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            try { dot.Background = (SolidColorBrush)new BrushConverter().ConvertFromString(preset.ColorHex)!; }
+            catch { dot.Background = Brushes.Black; }
+
+            var btnSelect = new Button
             {
                 Content = preset.Name,
-                Style = (Style)FindResource("ActionButtonStyle"),
-                Margin = new Thickness(0, 0, 4, 4),
-                Padding = new Thickness(8, 4, 8, 4),
-                FontSize = 11.5
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(2, 3, 4, 3),
+                FontSize = 11.5,
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            btn.Click += (_, _) => ApplyPenPreset(preset);
-            PenPresetsPanel.Children.Add(btn);
+            btnSelect.Click += (_, _) => ApplyPenPreset(preset);
+
+            var btnDelete = new Button
+            {
+                Content = "✕",
+                Width = 18,
+                Height = 18,
+                FontSize = 10,
+                Padding = new Thickness(0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+                Cursor = Cursors.Hand,
+                ToolTip = $"Xóa bút yêu thích \"{preset.Name}\"",
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var presetToRemove = preset;
+            btnDelete.Click += (_, _) =>
+            {
+                _settingsService.Current.FavoritePens.Remove(presetToRemove);
+                _settingsService.Save();
+                BuildPenPresets();
+                TxtSaveStatus.Text = $"● Đã xóa bút yêu thích: {presetToRemove.Name}";
+            };
+
+            row.Children.Add(dot);
+            row.Children.Add(btnSelect);
+            row.Children.Add(btnDelete);
+            chip.Child = row;
+            PenPresetsPanel.Children.Add(chip);
         }
     }
 
@@ -382,11 +437,6 @@ public partial class MainWindow : Window
         InkSurface.CurrentThickness = 1.0;
         if (SldThickness != null) SldThickness.Value = 1.0;
         if (TxtThickness != null) TxtThickness.Text = "1.0 px";
-
-        _isSyncingAutoBeautifyCheck = true;
-        if (ChkAutoBeautify != null) ChkAutoBeautify.IsChecked = s.AutoBeautifyEnabled;
-        if (ChkPenAutoBeautify != null) ChkPenAutoBeautify.IsChecked = s.AutoBeautifyEnabled;
-        _isSyncingAutoBeautifyCheck = false;
 
         foreach (ComboBoxItem item in CmbTheme.Items)
         {
@@ -536,6 +586,7 @@ public partial class MainWindow : Window
                 InkSurface.CurrentTool = ActiveTool.HandPan;
                 break;
             case "Geometry":
+                _canvasController.ActiveShapeKind = null;
                 InkSurface.CurrentTool = ActiveTool.Shape;
                 SyncGeometryToolHighlights();
                 break;
@@ -770,9 +821,9 @@ public partial class MainWindow : Window
     {
         if (GeometryShapeButtonsPanel != null)
         {
-            string activeShape = _canvasController.ActiveShapeKind.ToString();
+            string? activeShape = _canvasController.ActiveShapeKind?.ToString();
             foreach (var child in GeometryShapeButtonsPanel.Children.OfType<ToggleButton>())
-                child.IsChecked = string.Equals(child.Tag?.ToString(), activeShape, StringComparison.Ordinal);
+                child.IsChecked = activeShape != null && string.Equals(child.Tag?.ToString(), activeShape, StringComparison.Ordinal);
         }
 
         if (GeometryInstrumentButtonsPanel != null)
@@ -789,7 +840,7 @@ public partial class MainWindow : Window
     {
         if (sender is ToggleButton btn && Enum.TryParse<ShapeKind>(btn.Tag?.ToString(), out var kind))
         {
-            _canvasController.ActiveShapeKind = kind;
+            _canvasController.ActiveShapeKind = _canvasController.ActiveShapeKind == kind ? null : kind;
             _canvasController.Selection.Clear();
             InkSurface.CurrentTool = ActiveTool.Shape;
             SelectLeftToolToggle(ToolShape);
@@ -1004,6 +1055,7 @@ public partial class MainWindow : Window
             if (SelGraphProps != null) SelGraphProps.Visibility = Visibility.Collapsed;
             SelShapeFillRow.Visibility = Visibility.Collapsed;
             SelShapeRotationRow.Visibility = Visibility.Collapsed;
+            if (ChkSelSpecialPoints != null) ChkSelSpecialPoints.Visibility = Visibility.Collapsed;
             SelTextProps.Visibility = Visibility.Collapsed;
             SelStrokeProps.Visibility = Visibility.Collapsed;
             if (BtnSelStrokeRevert != null) BtnSelStrokeRevert.Visibility = Visibility.Collapsed;
@@ -1262,6 +1314,8 @@ public partial class MainWindow : Window
                         SldSelArrowHead.Value = Math.Clamp(sh.ArrowHeadSize, 6, 32);
                         TxtSelArrowHeadVal.Text = $"{Math.Round(SldSelArrowHead.Value)} px";
                         ChkSelArrowBoth.IsChecked = sh.ShowArrowAtStart;
+                        SelectColorComboItem(CmbSelArrowStartStyle, ShapeRenderer.ResolveArrowStyle(sh, isEnd: false));
+                        SelectColorComboItem(CmbSelArrowEndStyle, ShapeRenderer.ResolveArrowStyle(sh, isEnd: true));
                     }
                 }
 
@@ -1294,6 +1348,7 @@ public partial class MainWindow : Window
                     ChkSelAxisNumbers.IsChecked = sh.ShowGridNumbers;
                     ChkSelAxisGrid.IsChecked = sh.ShowGridLines;
                     ChkSelAxisNames.IsChecked = sh.ShowAxisNames;
+                    if (ChkSelAxisOrigin != null) ChkSelAxisOrigin.IsChecked = sh.ShowOriginLabel;
                     TxtSelAxisStep.Text = Math.Round(Math.Clamp(sh.AxisPixelsPerUnit <= 0 ? 32 : sh.AxisPixelsPerUnit, 14, 96))
                         .ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1354,6 +1409,12 @@ public partial class MainWindow : Window
                                 editPts.RemoveAt(idx);
                                 gAxis.GraphPoints = editPts;
                                 RebuildSelectedGraph();
+                            },
+                            idx =>
+                            {
+                                editPts[idx].IsVisible = !editPts[idx].IsVisible;
+                                gAxis.GraphPoints = editPts;
+                                RebuildSelectedGraph();
                             });
                     }
 
@@ -1365,6 +1426,12 @@ public partial class MainWindow : Window
 
                 SelShapeFillRow.Visibility = state.ShowShapeFill ? Visibility.Visible : Visibility.Collapsed;
                 SelShapeRotationRow.Visibility = state.ShowShapeRotation ? Visibility.Visible : Visibility.Collapsed;
+                if (ChkSelSpecialPoints != null)
+                {
+                    ChkSelSpecialPoints.Visibility = state.ShowShapeSpecialPoints ? Visibility.Visible : Visibility.Collapsed;
+                    if (state.ShowShapeSpecialPoints)
+                        ChkSelSpecialPoints.IsChecked = sh.ShowSpecialPoints;
+                }
 
                 SldSelShapeThickness.Value = Math.Clamp(sh.StrokeThickness, 0.5, 16);
                 if (TxtSelShapeThickVal != null) TxtSelShapeThickVal.Text = $"{sh.StrokeThickness:0.0} px";
@@ -2004,10 +2071,19 @@ public partial class MainWindow : Window
                 if (sh.ShapeKind == ShapeKind.Circle)
                     sh.ShowRadius = ChkSelCircleRadiusLine?.IsChecked == true;
             }
-            if (sh.ShapeKind == ShapeKind.Arrow)
+            if (sh.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)
             {
                 sh.ArrowHeadSize = arrowSz;
-                sh.ShowArrowAtStart = ChkSelArrowBoth?.IsChecked == true;
+                string startTag = (CmbSelArrowStartStyle?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "None";
+                string endTag = (CmbSelArrowEndStyle?.SelectedItem as ComboBoxItem)?.Tag?.ToString()
+                    ?? (sh.ShapeKind == ShapeKind.Arrow ? "Triangle" : "None");
+                sh.ArrowStartStyle = startTag;
+                sh.ArrowEndStyle = endTag;
+                sh.ShowArrowAtStart = !string.Equals(startTag, "None", StringComparison.OrdinalIgnoreCase);
+            }
+            if (sh.ShapeKind is ShapeKind.Square or ShapeKind.Rectangle or ShapeKind.Triangle or ShapeKind.Polygon)
+            {
+                sh.ShowSpecialPoints = ChkSelSpecialPoints?.IsChecked == true;
             }
             if (sh.ShapeKind == ShapeKind.CircularArc)
             {
@@ -2030,6 +2106,7 @@ public partial class MainWindow : Window
                 sh.ShowGridNumbers = ChkSelAxisNumbers?.IsChecked != false;
                 sh.ShowGridLines = ChkSelAxisGrid?.IsChecked == true;
                 sh.ShowAxisNames = ChkSelAxisNames?.IsChecked != false;
+                sh.ShowOriginLabel = ChkSelAxisOrigin?.IsChecked != false;
                 if (double.TryParse(TxtSelAxisStep?.Text, System.Globalization.CultureInfo.InvariantCulture, out double axStep))
                     sh.AxisPixelsPerUnit = Math.Clamp(axStep, 14, 96);
                 if (double.TryParse(TxtSelAxisXMin?.Text.Trim().Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture, out double xMn))
@@ -2161,6 +2238,7 @@ public partial class MainWindow : Window
         bool showNums = ChkSelAxisNumbers?.IsChecked != false;
         bool showGrid = ChkSelAxisGrid?.IsChecked == true;
         bool showNames = ChkSelAxisNames?.IsChecked != false;
+        bool showOrigin = ChkSelAxisOrigin?.IsChecked != false;
 
         double xMin = TryParseInvariant(TxtSelAxisXMin?.Text, out double mnX) ? mnX : axis.GraphXMin;
         double xMax = TryParseInvariant(TxtSelAxisXMax?.Text, out double mxX) ? mxX : axis.GraphXMax;
@@ -2185,7 +2263,7 @@ public partial class MainWindow : Window
             functions, targetX, targetY, targetW, targetH, xRange, curveThick,
             showNums, showGrid, showNames, stepPx, curveDashed, xMin, xMax,
             axis.StrokeColorHex, axis.StrokeThickness, axis.Opacity, axisDash,
-            yMin, yMax, stepX, stepY, points, connectMode, axis.GraphConnectColorHex);
+            yMin, yMax, stepX, stepY, points, connectMode, axis.GraphConnectColorHex, showOrigin);
 
         foreach (var item in newItems)
         {
@@ -2798,12 +2876,17 @@ public partial class MainWindow : Window
 
     private void BtnInsertSizedShape_Click(object sender, RoutedEventArgs e)
     {
+        if (!_canvasController.ActiveShapeKind.HasValue)
+        {
+            TxtSaveStatus.Text = "⚠ Vui lòng chọn một loại hình ở bảng bên phải trước khi chèn.";
+            return;
+        }
         double w = double.TryParse(TxtShapeW.Text, System.Globalization.CultureInfo.InvariantCulture, out double pw) ? Math.Clamp(pw, 16, 2000) : 220;
         double h = double.TryParse(TxtShapeH.Text, System.Globalization.CultureInfo.InvariantCulture, out double ph) ? Math.Clamp(ph, 16, 2000) : 160;
         GetViewportCenterWorld(out double wx, out double wy);
 
         var shape = ShapeRenderer.CreateFromDrag(
-            _canvasController.ActiveShapeKind,
+            _canvasController.ActiveShapeKind.Value,
             new Point(wx, wy),
             new Point(wx + w, wy + h),
             InkSurface.CurrentColorHex,
@@ -2940,6 +3023,13 @@ public partial class MainWindow : Window
                     RefreshGraphListsUi();
                     if (ActivePage.Elements.Any(el => _lastGraphElementIds.Contains(el.Id)))
                         BtnUpdateLastGraph_Click(this, new RoutedEventArgs());
+                },
+                idx =>
+                {
+                    _workingGraphPoints[idx].IsVisible = !_workingGraphPoints[idx].IsVisible;
+                    RefreshGraphListsUi();
+                    if (ActivePage.Elements.Any(el => _lastGraphElementIds.Contains(el.Id)))
+                        BtnUpdateLastGraph_Click(this, new RoutedEventArgs());
                 });
         }
     }
@@ -3017,12 +3107,13 @@ public partial class MainWindow : Window
         if (functions.Count == 0 && _workingGraphPoints.Count == 0)
             return new List<BoardElement>();
 
+        bool showOrigin = ChkGraphOriginO?.IsChecked != false;
         double xRange = Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax));
         return FunctionGraphBuilder.BuildMultiGraphElements(
             functions, axisX, axisY, s.w, s.h, xRange, s.thick,
             s.showNumbers, s.showGrid, s.showAxisNames, _lastGraphPxPerUnit, s.isDashed,
             s.xMin, s.xMax, "#FF1E293B", 2.2, 1.0, "Solid",
-            s.yMin, s.yMax, s.stepX, s.stepY, _workingGraphPoints, s.connectMode, "#FF7C3AED");
+            s.yMin, s.yMax, s.stepX, s.stepY, _workingGraphPoints, s.connectMode, "#FF7C3AED", showOrigin);
     }
 
     private void BtnAddGraphFunction_Click(object sender, RoutedEventArgs e)
@@ -3134,7 +3225,8 @@ public partial class MainWindow : Window
                     Array.Empty<(string, string)>(), _lastGraphAxisX, _lastGraphAxisY, s.w, s.h,
                     Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax)), s.thick, s.showNumbers, s.showGrid,
                     s.showAxisNames, _lastGraphPxPerUnit, s.isDashed, s.xMin, s.xMax,
-                    "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY);
+                    "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY,
+                    null, "None", "#FF7C3AED", ChkGraphOriginO?.IsChecked != false);
             }
             BoardElement.AssignGroup(items);
             var cmds = items.Select(el => new AddElementCommand(ActivePage, el, "Tạo hệ trục Oxy")).ToList();
@@ -3217,7 +3309,8 @@ public partial class MainWindow : Window
                 Array.Empty<(string, string)>(), axisX, axisY, s.w, s.h,
                 Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax)), s.thick,
                 s.showNumbers, s.showGrid, s.showAxisNames, _lastGraphPxPerUnit, s.isDashed,
-                s.xMin, s.xMax, "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY);
+                s.xMin, s.xMax, "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY,
+                null, "None", "#FF7C3AED", ChkGraphOriginO?.IsChecked != false);
         }
         BoardElement.AssignGroup(items);
 
@@ -3262,7 +3355,8 @@ public partial class MainWindow : Window
                 Array.Empty<(string, string)>(), anchorX, anchorY, s.w, s.h,
                 Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax)), s.thick,
                 s.showNumbers, s.showGrid, s.showAxisNames, _lastGraphPxPerUnit, s.isDashed,
-                s.xMin, s.xMax, "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY);
+                s.xMin, s.xMax, "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY,
+                null, "None", "#FF7C3AED", ChkGraphOriginO?.IsChecked != false);
         }
         BoardElement.AssignGroup(newItems);
 
@@ -3356,7 +3450,8 @@ public partial class MainWindow : Window
             Array.Empty<(string, string)>(), _lastGraphAxisX, _lastGraphAxisY, s.w, s.h,
             Math.Max(Math.Abs(s.xMin), Math.Abs(s.xMax)), s.thick, s.showNumbers, s.showGrid,
             s.showAxisNames, _lastGraphPxPerUnit, s.isDashed, s.xMin, s.xMax,
-            "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY);
+            "#FF1E293B", 2.2, 1.0, "Solid", s.yMin, s.yMax, s.stepX, s.stepY,
+            null, "None", "#FF7C3AED", ChkGraphOriginO?.IsChecked != false);
         _lastGraphElementIds = items.Select(i => i.Id).ToList();
         CommitGroupedGraphAddon(items, "Chèn lưới tọa độ Oxy", "● Đã chèn lưới tọa độ Oxy với bước chia tùy chỉnh");
     }
@@ -4188,71 +4283,6 @@ public partial class MainWindow : Window
         _settingsService.Current.DefaultBeautifyIntensity = e.NewValue / 100.0;
     }
 
-    private void ChkAutoBeautify_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing || _isSyncingAutoBeautifyCheck) return;
-        bool enabled = ChkAutoBeautify.IsChecked == true;
-        _isSyncingAutoBeautifyCheck = true;
-        if (ChkPenAutoBeautify != null) ChkPenAutoBeautify.IsChecked = enabled;
-        _isSyncingAutoBeautifyCheck = false;
-        ApplyAutoBeautifySetting(enabled);
-    }
-
-    private void ChkPenAutoBeautify_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing || _isSyncingAutoBeautifyCheck) return;
-        bool enabled = ChkPenAutoBeautify.IsChecked == true;
-        _isSyncingAutoBeautifyCheck = true;
-        if (ChkAutoBeautify != null) ChkAutoBeautify.IsChecked = enabled;
-        _isSyncingAutoBeautifyCheck = false;
-        ApplyAutoBeautifySetting(enabled);
-    }
-
-    private void ApplyAutoBeautifySetting(bool enabled)
-    {
-        _settingsService.Current.AutoBeautifyEnabled = enabled;
-        _settingsService.Save();
-        TxtSaveStatus.Text = enabled
-            ? "✨ Đã BẬT tự động chuyển chữ viết tay → đánh máy thẳng hàng"
-            : "● Đã tắt tự động chuyển chữ viết tay → đánh máy";
-    }
-
-    private void InkSurface_StrokeCommitted(object? sender, StrokeData stroke)
-    {
-        bool autoEnabled = ChkAutoBeautify?.IsChecked == true || ChkPenAutoBeautify?.IsChecked == true;
-        if (!autoEnabled) return;
-        if (stroke.PenType == PenType.Highlighter || stroke.PenType == PenType.LaserPointer) return;
-
-        _pendingAutoBeautifyIds.Add(stroke.Id);
-        _autoBeautifyTimer.Stop();
-        _autoBeautifyTimer.Start();
-    }
-
-    private async void RunAutoBeautifyPending()
-    {
-        _autoBeautifyTimer.Stop();
-        if (_pendingAutoBeautifyIds.Count == 0) return;
-
-        var targetPage = ActivePage;
-        var ids = new HashSet<Guid>(_pendingAutoBeautifyIds);
-        _pendingAutoBeautifyIds.Clear();
-
-        var targets = targetPage.Strokes.Where(s => ids.Contains(s.Id)).ToList();
-        if (targets.Count == 0) return;
-
-        var mode = GetSelectedBeautifyMode();
-        var result = await _beautifierService.BeautifyAsync(targets, mode, GetBeautifyIntensity(), BuildCloudHandwritingOcrDelegate());
-        if (!ReferenceEquals(targetPage, ActivePage) || targets.Any(t => !targetPage.Strokes.Contains(t)))
-            return;
-
-        ApplyBeautifyResultToPage(
-            targets,
-            result,
-            null,
-            GetSelectedTypedFont(),
-            GetSelectedTypedFontSize());
-    }
-
     private void InkSurface_LassoCompleted(object? sender, IReadOnlyList<InkPoint> polygon)
     {
         if (InkSurface.CurrentTool != ActiveTool.BeautifyLasso) return;
@@ -4331,7 +4361,7 @@ public partial class MainWindow : Window
             foreach (var s in strokes) union = WorldRect.Union(union, s.Bounds);
             if (union.IsEmpty) return (null, string.Empty);
 
-            var bmp = Dispatcher.Invoke(() => BeautifierPreviewWindow.RenderStrokesToPreviewBitmap(strokes, union, null));
+            var bmp = Dispatcher.Invoke(() => BeautifierPreviewWindow.RenderStrokesToPreviewBitmap(strokes, union, null, 2.8, true));
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             string? text = await CloudAiDiagramClient.RecognizeHandwritingAsync(bmp, cfg, cts.Token);
             string model = cfg.Provider == "OpenAI" ? cfg.OpenAiModel : cfg.GoogleModel;

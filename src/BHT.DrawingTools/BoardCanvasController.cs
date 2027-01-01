@@ -13,7 +13,7 @@ public sealed class BoardCanvasController
     public SelectionManager Selection { get; } = new();
     public VirtualInstrumentState Instrument { get; } = new();
 
-    public ShapeKind ActiveShapeKind { get; set; } = ShapeKind.Rectangle;
+    public ShapeKind? ActiveShapeKind { get; set; } = null;
     public string ActiveFillColorHex { get; set; } = "#00000000";
 
     private enum PointerAction { None, DrawShape, MoveSelection, ResizeSelection, Rotate3D, MarqueeSelect, DragInstrument }
@@ -96,15 +96,31 @@ public sealed class BoardCanvasController
                     _action = PointerAction.MoveSelection;
                     return;
                 }
+            }
 
-                // Pressing outside selected shape clears selection so user can immediately drag to draw a new shape
+            // Clicking an already-existing shape/graph/diagram in the workspace selects it instead of drawing on top
+            bool additive = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            if (TrySelectExistingInShapeMode(wx, wy, additive))
+                return;
+
+            if (Selection.HasSelection)
+            {
                 Selection.Clear();
                 SelectionChanged?.Invoke(this, EventArgs.Empty);
             }
 
+            // When no shape tool is selected yet (default), behave as Select marquee on empty canvas
+            if (!ActiveShapeKind.HasValue)
+            {
+                _action = PointerAction.MarqueeSelect;
+                _marqueeRect = new WorldRect(wx, wy, 0, 0);
+                _surface.RefreshOverlay();
+                return;
+            }
+
             _action = PointerAction.DrawShape;
             _previewShape = ShapeRenderer.CreateFromDrag(
-                ActiveShapeKind, worldPt, worldPt,
+                ActiveShapeKind.Value, worldPt, worldPt,
                 _surface.CurrentColorHex, ActiveFillColorHex, _surface.CurrentThickness,
                 Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             _surface.RefreshOverlay();
@@ -176,11 +192,14 @@ public sealed class BoardCanvasController
                 break;
 
             case PointerAction.DrawShape:
-                _previewShape = ShapeRenderer.CreateFromDrag(
-                    ActiveShapeKind, _startWorld, worldPt,
-                    _surface.CurrentColorHex, ActiveFillColorHex, _surface.CurrentThickness,
-                    Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
-                _surface.RefreshOverlay();
+                if (ActiveShapeKind.HasValue)
+                {
+                    _previewShape = ShapeRenderer.CreateFromDrag(
+                        ActiveShapeKind.Value, _startWorld, worldPt,
+                        _surface.CurrentColorHex, ActiveFillColorHex, _surface.CurrentThickness,
+                        Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                    _surface.RefreshOverlay();
+                }
                 break;
 
             case PointerAction.MoveSelection:
@@ -271,7 +290,7 @@ public sealed class BoardCanvasController
                 Math.Pow(screenPt.X - _pointerDownScreen.X, 2) +
                 Math.Pow(screenPt.Y - _pointerDownScreen.Y, 2));
 
-            if (dragScreenDist < 7.0)
+            if (dragScreenDist < 8.0)
             {
                 // Click (not drag) after drawing -> select clicked shape WITHOUT forcing top menu back to Select tool
                 _surface.Transform.ScreenToWorld(screenPt.X, screenPt.Y, out double wx, out double wy);
@@ -305,6 +324,16 @@ public sealed class BoardCanvasController
 
         _action = PointerAction.None;
         _surface.RefreshOverlay();
+    }
+
+    public bool TrySelectExistingInShapeMode(double wx, double wy, bool additive = false)
+    {
+        if (!Selection.HitTestAndSelect(_surface.Page, wx, wy, additive))
+            return false;
+        _action = PointerAction.MoveSelection;
+        _surface.RefreshOverlay();
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     private static double NormalizeAngle(double deg)

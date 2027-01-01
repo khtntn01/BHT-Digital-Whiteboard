@@ -49,6 +49,7 @@ public sealed class ObjectInspectorState
     public bool ShowShapeCurveBulge { get; init; }
     public bool ShowShapeCurveMultiInfo { get; init; }
     public bool ShowShapeAxisOptions { get; init; }
+    public bool ShowShapeSpecialPoints { get; init; }
     public bool ShowShapeFill { get; init; }
     public bool ShowShapeRotation { get; init; }
 
@@ -247,7 +248,7 @@ public static class ObjectInspectorService
         bool showSquare = false, showCircleMetrics = false, showCircleCenter = false, showCircleRadiusLine = false;
         bool showEllipseAxes = false, showLineMetrics = false, showArrowExtra = false, showArcAngles = false;
         bool showPolySides = false, showPolyCustom = false, showCurveBulge = false, showCurveMulti = false;
-        bool showAxisOpts = false, showShapeFill = false, showShapeRotation = false;
+        bool showAxisOpts = false, showSpecialPoints = false, showShapeFill = false, showShapeRotation = false;
 
         if (sh != null)
         {
@@ -262,6 +263,7 @@ public static class ObjectInspectorService
                 {
                     case ShapeKind.Square:
                         showSquare = true;
+                        showSpecialPoints = true;
                         showShapeFill = true;
                         showShapeRotation = true;
                         break;
@@ -285,8 +287,6 @@ public static class ObjectInspectorService
                         break;
                     case ShapeKind.Line:
                     case ShapeKind.DashedLine:
-                        showLineMetrics = true;
-                        break;
                     case ShapeKind.Arrow:
                         showLineMetrics = true;
                         showArrowExtra = true;
@@ -294,6 +294,7 @@ public static class ObjectInspectorService
                     case ShapeKind.Polygon:
                         showPolySides = shapes.All(s => s.ControlPoints.Count < 3);
                         showPolyCustom = !showPolySides;
+                        showSpecialPoints = true;
                         showShapeFill = true;
                         showShapeRotation = true;
                         break;
@@ -306,6 +307,7 @@ public static class ObjectInspectorService
                         showAxisOpts = true;
                         break;
                     default: // Rectangle, Triangle
+                        showSpecialPoints = true;
                         showShapeFill = true;
                         showShapeRotation = true;
                         break;
@@ -357,6 +359,7 @@ public static class ObjectInspectorService
             ShowShapeCurveBulge = showCurveBulge,
             ShowShapeCurveMultiInfo = showCurveMulti,
             ShowShapeAxisOptions = showAxisOpts,
+            ShowShapeSpecialPoints = showSpecialPoints,
             ShowShapeFill = showShapeFill,
             ShowShapeRotation = showShapeRotation,
 

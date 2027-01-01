@@ -296,7 +296,8 @@ public static class FunctionGraphBuilder
         double tickStepY = 1.0,
         IReadOnlyList<GraphPointSpec>? points = null,
         string connectPointsMode = "None",
-        string connectColorHex = "#FF7C3AED")
+        string connectColorHex = "#FF7C3AED",
+        bool showOriginLabel = true)
     {
         var elements = new List<BoardElement>();
         double w = Math.Max(220, width);
@@ -343,6 +344,7 @@ public static class FunctionGraphBuilder
             ShowGridNumbers = showNumbers,
             ShowGridLines = showGridLines,
             ShowAxisNames = showAxisNames,
+            ShowOriginLabel = showOriginLabel,
             AxisPixelsPerUnit = step,
             AxisUseExplicitBounds = explicitBounds,
             GraphFunctions = validFuncs,
@@ -392,7 +394,8 @@ public static class FunctionGraphBuilder
 
         foreach (var pt in clonedPoints)
         {
-            elements.AddRange(BuildPointMarker(map, pt.X, pt.Y, pt.Label, pt.ColorHex, pt.ShowProjections));
+            if (pt.IsVisible)
+                elements.AddRange(BuildPointMarker(map, pt.X, pt.Y, pt.Label, pt.ColorHex, pt.ShowProjections));
         }
 
         return elements;

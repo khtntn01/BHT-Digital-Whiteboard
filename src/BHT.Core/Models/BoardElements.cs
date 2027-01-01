@@ -58,6 +58,7 @@ public sealed class GraphPointSpec
     public double Y { get; set; }
     public string ColorHex { get; set; } = "#FF7C3AED";
     public bool ShowProjections { get; set; } = true;
+    public bool IsVisible { get; set; } = true;
 
     public GraphPointSpec Clone() => new()
     {
@@ -65,7 +66,8 @@ public sealed class GraphPointSpec
         X = X,
         Y = Y,
         ColorHex = ColorHex,
-        ShowProjections = ShowProjections
+        ShowProjections = ShowProjections,
+        IsVisible = IsVisible
     };
 }
 
@@ -89,8 +91,12 @@ public sealed class ShapeElement : BoardElement
     public int PolygonSides { get; set; } = 6;
     public bool ShowGridLines { get; set; }
     public bool ShowAxisNames { get; set; } = true;
+    public bool ShowOriginLabel { get; set; } = true;
+    public bool ShowSpecialPoints { get; set; }
     public double AxisPixelsPerUnit { get; set; } = 32.0;
     public bool ShowArrowAtStart { get; set; }
+    public string ArrowStartStyle { get; set; } = "None"; // None, Triangle, OpenV, Stealth, Dot, OpenDot, Bar
+    public string ArrowEndStyle { get; set; } = "Auto"; // Auto, None, Triangle, OpenV, Stealth, Dot, OpenDot, Bar
     public double ArrowHeadSize { get; set; } = 12.0;
     public string LineDashPattern { get; set; } = "Solid"; // Solid, Dash, Dot, DashDot
     public double CurveBulge { get; set; } = -0.35;
@@ -138,8 +144,12 @@ public sealed class ShapeElement : BoardElement
         PolygonSides = PolygonSides,
         ShowGridLines = ShowGridLines,
         ShowAxisNames = ShowAxisNames,
+        ShowOriginLabel = ShowOriginLabel,
+        ShowSpecialPoints = ShowSpecialPoints,
         AxisPixelsPerUnit = AxisPixelsPerUnit,
         ShowArrowAtStart = ShowArrowAtStart,
+        ArrowStartStyle = ArrowStartStyle,
+        ArrowEndStyle = ArrowEndStyle,
         ArrowHeadSize = ArrowHeadSize,
         LineDashPattern = LineDashPattern,
         CurveBulge = CurveBulge,

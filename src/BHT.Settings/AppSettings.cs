@@ -27,7 +27,7 @@ public sealed class AppSettings
     // AI Handwriting Beautifier defaults
     public bool AutoBeautifyEnabled { get; set; } = false;
     public int AutoBeautifyIdleMs { get; set; } = 1400;
-    public BeautifyMode DefaultBeautifyMode { get; set; } = BeautifyMode.HandwritingToText;
+    public BeautifyMode DefaultBeautifyMode { get; set; } = BeautifyMode.Standard;
     public double DefaultBeautifyIntensity { get; set; } = 0.85;
     public string DefaultTypedFontFamily { get; set; } = "Segoe UI";
     public double DefaultTypedFontSize { get; set; } = 26.0;
@@ -37,12 +37,35 @@ public sealed class AppSettings
     public bool ShowRightPanel { get; set; } = true;
     public bool ShowBottomBar { get; set; } = true;
 
-    // Cloud AI Settings (Google Gemini / OpenAI - always latest models)
+    // Cloud AI Settings (Google Gemini / OpenAI - modern multimodal models)
     public string AiProvider { get; set; } = "Auto"; // Auto, Google, OpenAI, Offline
     public string GoogleApiKey { get; set; } = string.Empty;
-    public string GoogleModel { get; set; } = "gemini-3.8-flash";
+    public string GoogleModel { get; set; } = DefaultGoogleModel;
     public string OpenAiApiKey { get; set; } = string.Empty;
-    public string OpenAiModel { get; set; } = "gpt-6.2-sol";
+    public string OpenAiModel { get; set; } = DefaultOpenAiModel;
+
+    public const string DefaultGoogleModel = "gemini-2.5-flash";
+    public const string DefaultOpenAiModel = "gpt-4.1";
+
+    public static string NormalizeGoogleModel(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return DefaultGoogleModel;
+        string m = model.Trim();
+        return m.StartsWith("gemini-3.", StringComparison.OrdinalIgnoreCase) ||
+               m.StartsWith("gemini-4", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(m, "gemini-helium", StringComparison.OrdinalIgnoreCase)
+            ? DefaultGoogleModel
+            : m;
+    }
+
+    public static string NormalizeOpenAiModel(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return DefaultOpenAiModel;
+        string m = model.Trim();
+        return m.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase)
+            ? DefaultOpenAiModel
+            : m;
+    }
 
     public List<string> CustomColorPalette { get; set; } = new()
     {

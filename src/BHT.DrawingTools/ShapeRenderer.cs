@@ -40,20 +40,17 @@ public static class ShapeRenderer
         {
             case ShapeKind.Line:
             case ShapeKind.DashedLine:
-            {
-                var (p1, p2) = GetEndpoints(shape);
-                dc.DrawLine(pen, p1, p2);
-                break;
-            }
-
             case ShapeKind.Arrow:
             {
                 var (p1, p2) = GetEndpoints(shape);
                 dc.DrawLine(pen, p1, p2);
                 double headSz = Math.Max(8, Math.Max(shape.ArrowHeadSize, shape.StrokeThickness * 3.5));
-                DrawArrowHead(dc, strokeBrush, p1, p2, headSz);
-                if (shape.ShowArrowAtStart)
-                    DrawArrowHead(dc, strokeBrush, p2, p1, headSz);
+                string endStyle = ResolveArrowStyle(shape, isEnd: true);
+                string startStyle = ResolveArrowStyle(shape, isEnd: false);
+                if (!string.Equals(endStyle, "None", StringComparison.OrdinalIgnoreCase))
+                    DrawLineEndMarker(dc, strokeBrush, shape.StrokeThickness, p1, p2, headSz, endStyle);
+                if (!string.Equals(startStyle, "None", StringComparison.OrdinalIgnoreCase))
+                    DrawLineEndMarker(dc, strokeBrush, shape.StrokeThickness, p2, p1, headSz, startStyle);
                 break;
             }
 
@@ -105,39 +102,71 @@ public static class ShapeRenderer
             case ShapeKind.Square:
             {
                 double side = Math.Min(shape.Width, shape.Height);
-                dc.DrawRectangle(fillBrush, pen, new Rect(shape.X, shape.Y, Math.Max(2, side), Math.Max(2, side)));
+                var sqRect = new Rect(shape.X, shape.Y, Math.Max(2, side), Math.Max(2, side));
+                dc.DrawRectangle(fillBrush, pen, sqRect);
+                if (shape.ShowSpecialPoints)
+                {
+                    DrawSpecialPoints(dc, strokeBrush, shape.StrokeThickness,
+                        new[] { sqRect.TopLeft, sqRect.TopRight, sqRect.BottomRight, sqRect.BottomLeft },
+                        new Point(sqRect.X + sqRect.Width * 0.5, sqRect.Y + sqRect.Height * 0.5),
+                        shape.CenterLabel);
+                }
                 break;
             }
 
             case ShapeKind.Rectangle:
-                dc.DrawRectangle(fillBrush, pen, new Rect(shape.X, shape.Y, Math.Max(2, shape.Width), Math.Max(2, shape.Height)));
+            {
+                var rect = new Rect(shape.X, shape.Y, Math.Max(2, shape.Width), Math.Max(2, shape.Height));
+                dc.DrawRectangle(fillBrush, pen, rect);
+                if (shape.ShowSpecialPoints)
+                {
+                    DrawSpecialPoints(dc, strokeBrush, shape.StrokeThickness,
+                        new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft },
+                        new Point(rect.X + rect.Width * 0.5, rect.Y + rect.Height * 0.5),
+                        shape.CenterLabel);
+                }
                 break;
+            }
 
             case ShapeKind.Triangle:
             {
+                var pA = new Point(shape.X + shape.Width * 0.5, shape.Y);
+                var pB = new Point(shape.X + shape.Width, shape.Y + shape.Height);
+                var pC = new Point(shape.X, shape.Y + shape.Height);
                 var geo = new StreamGeometry();
                 using (var ctx = geo.Open())
                 {
-                    ctx.BeginFigure(new Point(shape.X + shape.Width * 0.5, shape.Y), true, true);
-                    ctx.LineTo(new Point(shape.X + shape.Width, shape.Y + shape.Height), true, true);
-                    ctx.LineTo(new Point(shape.X, shape.Y + shape.Height), true, true);
+                    ctx.BeginFigure(pA, true, true);
+                    ctx.LineTo(pB, true, true);
+                    ctx.LineTo(pC, true, true);
                 }
                 geo.Freeze();
                 dc.DrawGeometry(fillBrush, pen, geo);
+                if (shape.ShowSpecialPoints)
+                {
+                    var centroid = new Point((pA.X + pB.X + pC.X) / 3.0, (pA.Y + pB.Y + pC.Y) / 3.0);
+                    string lbl = string.IsNullOrWhiteSpace(shape.CenterLabel) || shape.CenterLabel == "O" ? "G" : shape.CenterLabel;
+                    DrawSpecialPoints(dc, strokeBrush, shape.StrokeThickness, new[] { pA, pB, pC }, centroid, lbl);
+                }
                 break;
             }
 
             case ShapeKind.Polygon:
             {
                 // Regular hexagon by default (or custom ControlPoints if provided)
+                var polyPts = new List<Point>();
                 var geo = new StreamGeometry();
                 using (var ctx = geo.Open())
                 {
                     if (shape.ControlPoints.Count >= 3)
                     {
-                        ctx.BeginFigure(new Point(shape.ControlPoints[0].X, shape.ControlPoints[0].Y), true, true);
-                        for (int i = 1; i < shape.ControlPoints.Count; i++)
-                            ctx.LineTo(new Point(shape.ControlPoints[i].X, shape.ControlPoints[i].Y), true, true);
+                        for (int i = 0; i < shape.ControlPoints.Count; i++)
+                        {
+                            var pt = new Point(shape.ControlPoints[i].X, shape.ControlPoints[i].Y);
+                            polyPts.Add(pt);
+                            if (i == 0) ctx.BeginFigure(pt, true, true);
+                            else ctx.LineTo(pt, true, true);
+                        }
                     }
                     else
                     {
@@ -150,6 +179,7 @@ public static class ShapeRenderer
                         {
                             double ang = -Math.PI / 2 + i * 2 * Math.PI / sides;
                             var pt = new Point(cx + rx * Math.Cos(ang), cy + ry * Math.Sin(ang));
+                            polyPts.Add(pt);
                             if (i == 0) ctx.BeginFigure(pt, true, true);
                             else ctx.LineTo(pt, true, true);
                         }
@@ -157,6 +187,11 @@ public static class ShapeRenderer
                 }
                 geo.Freeze();
                 dc.DrawGeometry(fillBrush, pen, geo);
+                if (shape.ShowSpecialPoints && polyPts.Count > 0)
+                {
+                    var centerPt = new Point(polyPts.Average(p => p.X), polyPts.Average(p => p.Y));
+                    DrawSpecialPoints(dc, strokeBrush, shape.StrokeThickness, polyPts, centerPt, shape.CenterLabel);
+                }
                 break;
             }
 
@@ -242,18 +277,115 @@ public static class ShapeRenderer
         return (new Point(shape.X, shape.Y), new Point(shape.X + shape.Width, shape.Y + shape.Height));
     }
 
-    private static void DrawArrowHead(DrawingContext dc, Brush brush, Point p1, Point p2, double headSize)
+    public static string ResolveArrowStyle(ShapeElement shape, bool isEnd)
     {
+        if (isEnd)
+        {
+            if (string.IsNullOrWhiteSpace(shape.ArrowEndStyle) ||
+                string.Equals(shape.ArrowEndStyle, "Auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return shape.ShapeKind == ShapeKind.Arrow ? "Triangle" : "None";
+            }
+            return shape.ArrowEndStyle;
+        }
+
+        if (string.IsNullOrWhiteSpace(shape.ArrowStartStyle) ||
+            string.Equals(shape.ArrowStartStyle, "None", StringComparison.OrdinalIgnoreCase))
+        {
+            return shape.ShowArrowAtStart ? "Triangle" : "None";
+        }
+        return shape.ArrowStartStyle;
+    }
+
+    private static void DrawSpecialPoints(
+        DrawingContext dc,
+        Brush brush,
+        double strokeThickness,
+        IReadOnlyList<Point> vertices,
+        Point center,
+        string? centerLabel)
+    {
+        double dotR = Math.Max(3.2, Math.Min(6.0, strokeThickness * 1.1 + 1.6));
+        foreach (var v in vertices)
+            dc.DrawEllipse(brush, null, v, dotR, dotR);
+
+        dc.DrawEllipse(brush, null, center, dotR * 1.1, dotR * 1.1);
+        if (!string.IsNullOrWhiteSpace(centerLabel))
+            DrawLabel(dc, centerLabel.Trim(), center.X + dotR + 4, center.Y + 2, 13, brush, new Typeface("Segoe UI"));
+    }
+
+    private static void DrawArrowHead(DrawingContext dc, Brush brush, Point p1, Point p2, double headSize)
+        => DrawLineEndMarker(dc, brush, 2.0, p1, p2, headSize, "Triangle");
+
+    private static void DrawLineEndMarker(DrawingContext dc, Brush brush, double strokeThickness, Point p1, Point p2, double headSize, string style)
+    {
+        if (string.Equals(style, "None", StringComparison.OrdinalIgnoreCase))
+            return;
+
         double angle = Math.Atan2(p2.Y - p1.Y, p2.X - p1.X);
+
+        if (string.Equals(style, "Dot", StringComparison.OrdinalIgnoreCase))
+        {
+            double r = Math.Max(3.0, headSize * 0.34);
+            dc.DrawEllipse(brush, null, p2, r, r);
+            return;
+        }
+
+        if (string.Equals(style, "OpenDot", StringComparison.OrdinalIgnoreCase))
+        {
+            double r = Math.Max(3.2, headSize * 0.34);
+            var ringPen = new Pen(brush, Math.Max(1.6, strokeThickness));
+            ringPen.Freeze();
+            var fill = new SolidColorBrush(Colors.White);
+            fill.Freeze();
+            dc.DrawEllipse(fill, ringPen, p2, r, r);
+            return;
+        }
+
+        if (string.Equals(style, "Bar", StringComparison.OrdinalIgnoreCase))
+        {
+            double halfLen = headSize * 0.55;
+            double perp = angle + Math.PI * 0.5;
+            var b1 = new Point(p2.X + halfLen * Math.Cos(perp), p2.Y + halfLen * Math.Sin(perp));
+            var b2 = new Point(p2.X - halfLen * Math.Cos(perp), p2.Y - halfLen * Math.Sin(perp));
+            var barPen = new Pen(brush, Math.Max(1.8, strokeThickness))
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            barPen.Freeze();
+            dc.DrawLine(barPen, b1, b2);
+            return;
+        }
+
         const double spread = 0.44;
         var a1 = new Point(p2.X - headSize * Math.Cos(angle - spread), p2.Y - headSize * Math.Sin(angle - spread));
         var a2 = new Point(p2.X - headSize * Math.Cos(angle + spread), p2.Y - headSize * Math.Sin(angle + spread));
+
+        if (string.Equals(style, "OpenV", StringComparison.OrdinalIgnoreCase))
+        {
+            var vPen = new Pen(brush, Math.Max(1.8, strokeThickness))
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round
+            };
+            vPen.Freeze();
+            dc.DrawLine(vPen, a1, p2);
+            dc.DrawLine(vPen, a2, p2);
+            return;
+        }
 
         var geo = new StreamGeometry();
         using (var ctx = geo.Open())
         {
             ctx.BeginFigure(p2, true, true);
             ctx.LineTo(a1, true, true);
+            if (string.Equals(style, "Stealth", StringComparison.OrdinalIgnoreCase))
+            {
+                double indent = headSize * 0.66;
+                ctx.LineTo(new Point(p2.X - indent * Math.Cos(angle), p2.Y - indent * Math.Sin(angle)), true, true);
+            }
             ctx.LineTo(a2, true, true);
         }
         geo.Freeze();
@@ -327,7 +459,8 @@ public static class ShapeRenderer
 
             if (shape.ShowAxisNames)
             {
-                DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
+                if (shape.ShowOriginLabel)
+                    DrawLabel(dc, "O", ox - 14, oy + 4, 12, labelBrush, typeface);
                 DrawLabel(dc, "x", right - 14, oy + 8, 13, labelBrush, typeface);
                 DrawLabel(dc, "y", ox + 10, top + 2, 13, labelBrush, typeface);
             }
@@ -407,7 +540,7 @@ public static class ShapeRenderer
 
         if (shape.ShowAxisNames)
         {
-            if (xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0)
+            if (shape.ShowOriginLabel && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0)
                 DrawLabel(dc, "O", oxLine - 14, oyLine + 4, 12, labelBrush, typeface);
             DrawLabel(dc, "x", right - 14, oyLine + 6, 13, labelBrush, typeface);
             DrawLabel(dc, "y", oxLine + 10, top + 2, 13, labelBrush, typeface);

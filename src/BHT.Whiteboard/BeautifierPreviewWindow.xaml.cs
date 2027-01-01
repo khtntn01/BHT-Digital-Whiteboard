@@ -189,7 +189,9 @@ public partial class BeautifierPreviewWindow : Window
     public static BitmapSource RenderStrokesToPreviewBitmap(
         IReadOnlyList<StrokeData> strokes,
         WorldRect bounds,
-        IReadOnlyList<StrokeData>? ghostOriginal)
+        IReadOnlyList<StrokeData>? ghostOriginal,
+        double minThickness = 0.0,
+        bool forceDarkInk = false)
     {
         double pad = 28;
         double w = Math.Max(120, bounds.Width + pad * 2);
@@ -216,7 +218,21 @@ public partial class BeautifierPreviewWindow : Window
             }
 
             foreach (var s in strokes)
-                StrokeGeometryBuilder.DrawStroke(dc, s);
+            {
+                if (minThickness > 0 || forceDarkInk)
+                {
+                    var boosted = s.Clone();
+                    boosted.Thickness = Math.Max(boosted.Thickness, minThickness);
+                    boosted.Opacity = 1.0;
+                    if (forceDarkInk)
+                        boosted.ColorHex = "#FF0F172A";
+                    StrokeGeometryBuilder.DrawStroke(dc, boosted);
+                }
+                else
+                {
+                    StrokeGeometryBuilder.DrawStroke(dc, s);
+                }
+            }
 
             dc.Pop();
             dc.Pop();

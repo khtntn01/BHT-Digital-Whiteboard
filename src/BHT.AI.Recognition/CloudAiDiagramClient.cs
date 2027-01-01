@@ -22,7 +22,30 @@ public sealed record CloudAiConfig(
 /// </summary>
 public static class CloudAiDiagramClient
 {
+    public const string DefaultGoogleModel = "gemini-2.5-flash";
+    public const string DefaultOpenAiModel = "gpt-4.1";
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(45) };
+
+    public static string NormalizeGoogleModelId(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return DefaultGoogleModel;
+        string m = model.Trim();
+        return m.StartsWith("gemini-3.", StringComparison.OrdinalIgnoreCase) ||
+               m.StartsWith("gemini-4", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(m, "gemini-helium", StringComparison.OrdinalIgnoreCase)
+            ? DefaultGoogleModel
+            : m;
+    }
+
+    public static string NormalizeOpenAiModelId(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return DefaultOpenAiModel;
+        string m = model.Trim();
+        return m.StartsWith("gpt-6", StringComparison.OrdinalIgnoreCase)
+            ? DefaultOpenAiModel
+            : m;
+    }
 
     public static bool HasUsableKey(CloudAiConfig? cfg)
     {
@@ -52,11 +75,22 @@ public static class CloudAiDiagramClient
                 if (name.StartsWith("models/", StringComparison.Ordinal)) name = name["models/".Length..];
                 bool supportsGen = m.TryGetProperty("supportedGenerationMethods", out var meth) &&
                     meth.EnumerateArray().Any(x => string.Equals(x.GetString(), "generateContent", StringComparison.Ordinal));
-                if (supportsGen && name.Contains("gemini", StringComparison.OrdinalIgnoreCase))
+                if (supportsGen &&
+                    name.Contains("gemini", StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains("embedding", StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains("tts", StringComparison.OrdinalIgnoreCase) &&
+                    !name.Contains("image-generation", StringComparison.OrdinalIgnoreCase))
+                {
                     result.Add(name);
+                }
             }
         }
-        return result.OrderByDescending(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+        return result
+            .OrderByDescending(m => m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase) && !m.Contains("lite", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(m => m.Contains("2.5-pro", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(m => m.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(s => s, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public static async Task<List<string>> FetchLatestOpenAiModelsAsync(string apiKey, CancellationToken ct = default)
@@ -74,11 +108,25 @@ public static class CloudAiDiagramClient
             foreach (var m in arr.EnumerateArray())
             {
                 string id = m.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
-                if (id.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase) || id.StartsWith("o", StringComparison.OrdinalIgnoreCase))
+                if ((id.StartsWith("gpt-4", StringComparison.OrdinalIgnoreCase) ||
+                     id.StartsWith("gpt-5", StringComparison.OrdinalIgnoreCase) ||
+                     id.StartsWith("o3", StringComparison.OrdinalIgnoreCase) ||
+                     id.StartsWith("o4", StringComparison.OrdinalIgnoreCase)) &&
+                    !id.Contains("audio", StringComparison.OrdinalIgnoreCase) &&
+                    !id.Contains("realtime", StringComparison.OrdinalIgnoreCase) &&
+                    !id.Contains("transcribe", StringComparison.OrdinalIgnoreCase) &&
+                    !id.Contains("tts", StringComparison.OrdinalIgnoreCase) &&
+                    !id.Contains("search", StringComparison.OrdinalIgnoreCase))
+                {
                     result.Add(id);
+                }
             }
         }
-        return result.OrderByDescending(s => s, StringComparer.OrdinalIgnoreCase).ToList();
+        return result
+            .OrderByDescending(m => m.StartsWith("gpt-4.1", StringComparison.OrdinalIgnoreCase) && !m.Contains("nano"))
+            .ThenByDescending(m => m.StartsWith("gpt-4o", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(s => s, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public static async Task<(string Summary, List<BoardElement> Elements)?> GenerateOrEditAsync(
@@ -174,7 +222,27 @@ public static class CloudAiDiagramClient
     private static async Task<string> CallGoogleGeminiAsync(
         string apiKey, string model, string systemPrompt, string userPrompt, string? pngBase64, CancellationToken ct)
     {
-        string modelId = string.IsNullOrWhiteSpace(model) ? "gemini-3.8-flash" : model.Trim();
+        string modelId = NormalizeGoogleModelId(model);
+        var (ok, statusCode, respText) = await SendGoogleRequestAsync(apiKey, modelId, systemPrompt, userPrompt, pngBase64, ct);
+
+        if (!ok && (statusCode == 404 || (statusCode == 400 && respText.Contains("not found", StringComparison.OrdinalIgnoreCase))))
+        {
+            var available = await FetchLatestGoogleModelsAsync(apiKey, ct);
+            string? fallback = available.FirstOrDefault(m => !string.Equals(m, modelId, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrEmpty(fallback))
+                (ok, statusCode, respText) = await SendGoogleRequestAsync(apiKey, fallback, systemPrompt, userPrompt, pngBase64, ct);
+        }
+
+        if (!ok)
+            throw new InvalidOperationException($"Google Gemini API {statusCode}: {respText}");
+
+        using var doc = JsonDocument.Parse(respText);
+        return doc.RootElement.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString() ?? "{}";
+    }
+
+    private static async Task<(bool Ok, int StatusCode, string Body)> SendGoogleRequestAsync(
+        string apiKey, string modelId, string systemPrompt, string userPrompt, string? pngBase64, CancellationToken ct)
+    {
         string url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(modelId)}:generateContent?key={Uri.EscapeDataString(apiKey)}";
 
         var parts = new List<object> { new { text = $"{systemPrompt}\n\nUSER REQUEST:\n{userPrompt}" } };
@@ -184,7 +252,7 @@ public static class CloudAiDiagramClient
         var body = new
         {
             contents = new[] { new { parts } },
-            generationConfig = new { responseMimeType = "application/json", temperature = 0.1 }
+            generationConfig = new { responseMimeType = "application/json", temperature = 0.05 }
         };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
@@ -193,25 +261,41 @@ public static class CloudAiDiagramClient
         };
         using var resp = await Http.SendAsync(req, ct);
         string respText = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"Google Gemini API {(int)resp.StatusCode}: {respText}");
-
-        using var doc = JsonDocument.Parse(respText);
-        return doc.RootElement.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString() ?? "{}";
+        return (resp.IsSuccessStatusCode, (int)resp.StatusCode, respText);
     }
 
     private static async Task<string> CallOpenAiAsync(
         string apiKey, string model, string systemPrompt, string userPrompt, string? pngBase64, CancellationToken ct)
     {
-        string modelId = string.IsNullOrWhiteSpace(model) ? "gpt-6.2-sol" : model.Trim();
+        string modelId = NormalizeOpenAiModelId(model);
+        var (ok, statusCode, respText) = await SendOpenAiRequestAsync(apiKey, modelId, systemPrompt, userPrompt, pngBase64, ct);
+
+        if (!ok && (statusCode == 404 || respText.Contains("model_not_found", StringComparison.OrdinalIgnoreCase)))
+        {
+            var available = await FetchLatestOpenAiModelsAsync(apiKey, ct);
+            string? fallback = available.FirstOrDefault(m => !string.Equals(m, modelId, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrEmpty(fallback))
+                (ok, statusCode, respText) = await SendOpenAiRequestAsync(apiKey, fallback, systemPrompt, userPrompt, pngBase64, ct);
+        }
+
+        if (!ok)
+            throw new InvalidOperationException($"OpenAI API {statusCode}: {respText}");
+
+        using var doc = JsonDocument.Parse(respText);
+        return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}";
+    }
+
+    private static async Task<(bool Ok, int StatusCode, string Body)> SendOpenAiRequestAsync(
+        string apiKey, string modelId, string systemPrompt, string userPrompt, string? pngBase64, CancellationToken ct)
+    {
         var userContent = new List<object> { new { type = "text", text = userPrompt } };
         if (!string.IsNullOrEmpty(pngBase64))
-            userContent.Add(new { type = "image_url", image_url = new { url = $"data:image/png;base64,{pngBase64}" } });
+            userContent.Add(new { type = "image_url", image_url = new { url = $"data:image/png;base64,{pngBase64}", detail = "high" } });
 
         var body = new
         {
             model = modelId,
-            temperature = 0.1,
+            temperature = 0.05,
             response_format = new { type = "json_object" },
             messages = new object[]
             {
@@ -227,11 +311,7 @@ public static class CloudAiDiagramClient
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         using var resp = await Http.SendAsync(req, ct);
         string respText = await resp.Content.ReadAsStringAsync(ct);
-        if (!resp.IsSuccessStatusCode)
-            throw new InvalidOperationException($"OpenAI API {(int)resp.StatusCode}: {respText}");
-
-        using var doc = JsonDocument.Parse(respText);
-        return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? "{}";
+        return (resp.IsSuccessStatusCode, (int)resp.StatusCode, respText);
     }
 
     public static (string Summary, List<BoardElement> Elements) ParseStructuredDiagramJson(string rawJson, double spawnX, double spawnY)
