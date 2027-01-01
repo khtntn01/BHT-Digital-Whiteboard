@@ -14,6 +14,7 @@ public sealed class BoardCanvasController
     public VirtualInstrumentState Instrument { get; } = new();
 
     public ShapeKind? ActiveShapeKind { get; set; } = null;
+    public bool Is3DFreeRotateMode { get; set; }
     public string ActiveFillColorHex { get; set; } = "#00000000";
 
     private enum PointerAction { None, DrawShape, MoveSelection, ResizeSelection, Rotate3D, MarqueeSelect, DragInstrument }
@@ -73,10 +74,10 @@ public sealed class BoardCanvasController
                     _surface.Page.Elements.FirstOrDefault(e => Selection.SelectedElementIds.Contains(e.Id)) is Solid3DElement)
                 {
                     double orbitX = bounds.X + bounds.Width * 0.5;
-                    double orbitY = bounds.Y - 26.0 / _surface.Transform.Zoom;
-                    double orbTol = 14.0 / _surface.Transform.Zoom;
+                    double orbitY = bounds.Y - 28.0 / _surface.Transform.Zoom;
+                    double orbTol = 20.0 / _surface.Transform.Zoom;
                     if ((Math.Abs(wx - orbitX) <= orbTol && Math.Abs(wy - orbitY) <= orbTol) ||
-                        (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && bounds.Contains(wx, wy)))
+                        ((Is3DFreeRotateMode || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) && bounds.Contains(wx, wy)))
                     {
                         _action = PointerAction.Rotate3D;
                         return;
@@ -137,10 +138,10 @@ public sealed class BoardCanvasController
                     _surface.Page.Elements.FirstOrDefault(e => Selection.SelectedElementIds.Contains(e.Id)) is Solid3DElement)
                 {
                     double orbitX = bounds.X + bounds.Width * 0.5;
-                    double orbitY = bounds.Y - 26.0 / _surface.Transform.Zoom;
-                    double orbTol = 14.0 / _surface.Transform.Zoom;
+                    double orbitY = bounds.Y - 28.0 / _surface.Transform.Zoom;
+                    double orbTol = 20.0 / _surface.Transform.Zoom;
                     if ((Math.Abs(wx - orbitX) <= orbTol && Math.Abs(wy - orbitY) <= orbTol) ||
-                        (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && bounds.Contains(wx, wy)))
+                        ((Is3DFreeRotateMode || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) && bounds.Contains(wx, wy)))
                     {
                         _action = PointerAction.Rotate3D;
                         return;
@@ -218,8 +219,15 @@ public sealed class BoardCanvasController
                 {
                     double dx = wx - _lastWorld.X;
                     double dy = wy - _lastWorld.Y;
-                    s3d.YawDegrees = NormalizeAngle(s3d.YawDegrees + dx * 0.65);
-                    s3d.PitchDegrees = Math.Clamp(s3d.PitchDegrees + dy * 0.45, -75, 75);
+                    if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                    {
+                        s3d.RollDegrees = NormalizeAngle(s3d.RollDegrees + dx * 0.65);
+                    }
+                    else
+                    {
+                        s3d.YawDegrees = NormalizeAngle(s3d.YawDegrees + dx * 0.65);
+                        s3d.PitchDegrees = NormalizeAngle(s3d.PitchDegrees + dy * 0.55);
+                    }
                     _lastWorld = worldPt;
                     _surface.RedrawAll();
                     SelectionChanged?.Invoke(this, EventArgs.Empty);

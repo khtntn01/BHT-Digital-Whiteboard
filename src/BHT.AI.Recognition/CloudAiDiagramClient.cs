@@ -145,14 +145,19 @@ public static class CloudAiDiagramClient
 
         if (!useGoogle && !useOpenAi) return null;
 
-        string systemPrompt = BuildStrictSystemPrompt(currentElements, spawnX, spawnY);
+        bool isEdit = currentElements is { Count: > 0 };
+        string systemPrompt = isEdit
+            ? BuildStrictEditPatchSystemPrompt(currentElements!, spawnX, spawnY)
+            : BuildStrictSystemPrompt(spawnX, spawnY);
         string? imageBase64 = image != null ? EncodePngBase64(image) : null;
 
         string rawJson = useGoogle
             ? await CallGoogleGeminiAsync(cfg.GoogleApiKey.Trim(), cfg.GoogleModel, systemPrompt, prompt, imageBase64, ct)
             : await CallOpenAiAsync(cfg.OpenAiApiKey.Trim(), cfg.OpenAiModel, systemPrompt, prompt, imageBase64, ct);
 
-        return ParseStructuredDiagramJson(rawJson, spawnX, spawnY);
+        return isEdit
+            ? ApplyStructuredEditPatchJson(rawJson, currentElements!, spawnX, spawnY)
+            : ParseStructuredDiagramJson(rawJson, spawnX, spawnY);
     }
 
     public static async Task<string?> RecognizeHandwritingAsync(
@@ -191,31 +196,48 @@ public static class CloudAiDiagramClient
         return doc.RootElement.TryGetProperty("text", out var tEl) ? tEl.GetString() : null;
     }
 
-    private static string BuildStrictSystemPrompt(IReadOnlyList<BoardElement>? existing, double spawnX, double spawnY)
+    private static string BuildStrictSystemPrompt(double spawnX, double spawnY)
     {
         var sb = new StringBuilder();
         sb.AppendLine("You are a precise Vietnamese Math & Physics Whiteboard Drawing Engine.");
-        sb.AppendLine("CRITICAL RULES:");
+        sb.AppendLine("ABSOLUTE STRICT RULES:");
         sb.AppendLine("1. Draw ONLY the exact geometric figures, vertices, edges, labels, angles, altitudes, tangents, or physics components explicitly present in the user's prompt/problem.");
-        sb.AppendLine("2. STRICTLY FORBIDDEN: DO NOT invent unrequested diagonals (AC, BD), altitudes (AH, H), centers (O, G), auxiliary lines, problem statements, formulas, solved numeric answers, or commentary boxes.");
-        sb.AppendLine("3. Use the exact vertex letters stated in the problem (e.g. if user says ΔMNP, label M, N, P — NOT A, B, C).");
+        sb.AppendLine("2. STRICTLY FORBIDDEN: DO NOT invent unrequested diagonals (AC, BD), altitudes (SO, SG, AH, H), medians (BM), centers (O, G), radii (r, R), problem statements, formulas, solved numeric answers, or commentary text boxes.");
+        sb.AppendLine("3. Use the exact vertex letters stated in the problem (e.g. if user says ΔMNP, label M, N, P — NOT A, B, C; if user says Tứ diện ABCD, map apex S->A, base B, C, D).");
         sb.AppendLine("4. Respond ONLY with raw valid JSON matching this schema (no markdown fences):");
         sb.AppendLine("{");
         sb.AppendLine("  \"summary\": \"short Vietnamese confirmation\",");
         sb.AppendLine("  \"answerText\": \"short confirmation of drawn figure ONLY (do NOT rewrite or expand the problem)\",");
-        sb.AppendLine("  \"solid3d\": null or { \"kind\": \"PyramidSquareRegular|PyramidSquarePerpSA|PyramidTriangleRegular|Cuboid|TriangularPrism|Cone|Cylinder|Sphere\", \"yaw\": 28, \"pitch\": 22, \"labelOverrides\": {\"A\":\"M\"}, \"hiddenLabels\": [\"O\"], \"edgeStyles\": {\"SA\":{\"colorHex\":\"#FFDC2626\",\"thickness\":3.5,\"dashed\":false}} },");
+        sb.AppendLine("  \"solid3d\": null or { \"kind\": \"PyramidSquareRegular|PyramidSquarePerpSA|PyramidTriangleRegular|Cuboid|TriangularPrism|Cone|Cylinder|Sphere\", \"yaw\": 28, \"pitch\": 22, \"roll\": 0, \"showAuxiliaryLines\": false, \"labelOverrides\": {\"A\":\"M\"}, \"hiddenLabels\": [\"O\"], \"hiddenEdges\": [], \"edgeStyles\": {\"SA\":{\"colorHex\":\"#FFDC2626\",\"thickness\":3.5,\"dashed\":false}} },");
         sb.AppendLine("  \"graphs\": [{ \"expression\": \"y = x^2\", \"colorHex\": \"#FFDC2626\", \"xRange\": 6 }],");
         sb.AppendLine("  \"shapes\": [{ \"shapeKind\": \"Line|DashedLine|Arrow|Circle|Ellipse|Square|Rectangle|Triangle|Polygon|Curve|CircularArc|CoordinateAxis\", \"x\": 0, \"y\": 0, \"width\": 120, \"height\": 80, \"p1\": [0,0], \"p2\": [120,80], \"colorHex\": \"#FF1E293B\", \"fillColorHex\": \"#00000000\", \"thickness\": 2.2, \"isDashed\": false, \"showCenter\": false, \"centerLabel\": \"O\", \"showRadius\": false }],");
         sb.AppendLine("  \"texts\": [{ \"text\": \"A\", \"x\": 0, \"y\": 0, \"fontSize\": 16, \"colorHex\": \"#FF1E293B\", \"isBold\": true }]");
         sb.AppendLine("}");
         sb.AppendLine($"Local origin anchor is (x={Math.Round(spawnX)}, y={Math.Round(spawnY)}); keep coordinates relative around ({Math.Round(spawnX)}..{Math.Round(spawnX + 420)}, {Math.Round(spawnY)}..{Math.Round(spawnY + 340)}).");
+        return sb.ToString();
+    }
 
-        if (existing is { Count: > 0 })
+    private static string BuildStrictEditPatchSystemPrompt(IReadOnlyList<BoardElement> existing, double spawnX, double spawnY)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("You are a SURGICAL EDIT ENGINE for an existing Math/Physics whiteboard drawing.");
+        sb.AppendLine("CRITICAL RULES FOR EDIT MODE:");
+        sb.AppendLine("1. Modify ONLY what the user explicitly asks to change. Leave every untouched element, position, size, color, thickness, angle, and label 100% UNCHANGED.");
+        sb.AppendLine("2. DO NOT redraw, re-center, re-color, or add extra lines/labels/explanations that the user did not ask for.");
+        sb.AppendLine("3. Return ONLY raw valid JSON matching this DELTA PATCH schema (no markdown fences):");
+        sb.AppendLine("{");
+        sb.AppendLine("  \"summary\": \"short confirmation of ONLY the applied edit\",");
+        sb.AppendLine("  \"patchSolid3D\": null or { \"yaw\": null, \"pitch\": null, \"roll\": null, \"yawDelta\": 0, \"pitchDelta\": 0, \"rollDelta\": 0, \"strokeColorHex\": null, \"fillColorHex\": null, \"strokeThickness\": null, \"showLabels\": null, \"showAuxiliaryLines\": null, \"labelOverrides\": {}, \"hideLabels\": [], \"showLabelsList\": [], \"hideEdges\": [], \"showEdges\": [], \"edgeStyles\": {} },");
+        sb.AppendLine("  \"patchElements\": [ { \"index\": 0, \"text\": null, \"strokeColorHex\": null, \"fillColorHex\": null, \"colorHex\": null, \"strokeThickness\": null, \"isDashed\": null, \"showCenter\": null, \"centerLabel\": null, \"showRadius\": null, \"dx\": 0, \"dy\": 0 } ],");
+        sb.AppendLine("  \"removeIndices\": [],");
+        sb.AppendLine("  \"addShapes\": [],");
+        sb.AppendLine("  \"addTexts\": []");
+        sb.AppendLine("}");
+        sb.AppendLine($"Anchor reference: (x={Math.Round(spawnX)}, y={Math.Round(spawnY)}). EXISTING ELEMENTS BY INDEX:");
+        for (int i = 0; i < existing.Count; i++)
         {
-            sb.AppendLine("CURRENTLY DRAWN ELEMENTS TO EDIT ACCORDING TO USER INSTRUCTION:");
-            sb.AppendLine(JsonSerializer.Serialize(existing));
+            sb.AppendLine($"[{i}] {JsonSerializer.Serialize<BoardElement>(existing[i])}");
         }
-
         return sb.ToString();
     }
 
@@ -339,8 +361,10 @@ public static class CloudAiDiagramClient
             if (Enum.TryParse<Solid3DKind>(kindStr, true, out var sKind))
             {
                 var solid = GeometryAndPhysicsDiagramBuilder.CreateSolid3D(sKind, spawnX, spawnY, 1.0, "#FF1E293B", 2.6);
+                solid.ShowAuxiliaryLines = s3dEl.TryGetProperty("showAuxiliaryLines", out var auxEl) && auxEl.ValueKind == JsonValueKind.True;
                 if (s3dEl.TryGetProperty("yaw", out var yEl) && yEl.TryGetDouble(out double yaw)) solid.YawDegrees = yaw;
                 if (s3dEl.TryGetProperty("pitch", out var pEl) && pEl.TryGetDouble(out double pitch)) solid.PitchDegrees = pitch;
+                if (s3dEl.TryGetProperty("roll", out var rEl) && rEl.TryGetDouble(out double roll)) solid.RollDegrees = roll;
                 if (s3dEl.TryGetProperty("labelOverrides", out var loEl) && loEl.ValueKind == JsonValueKind.Object)
                 {
                     foreach (var prop in loEl.EnumerateObject())
@@ -352,6 +376,14 @@ public static class CloudAiDiagramClient
                     {
                         string? name = item.GetString();
                         if (!string.IsNullOrWhiteSpace(name)) solid.HiddenLabels.Add(name);
+                    }
+                }
+                if (s3dEl.TryGetProperty("hiddenEdges", out var heEl) && heEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in heEl.EnumerateArray())
+                    {
+                        string? eName = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(eName)) solid.HiddenEdges.Add(eName);
                     }
                 }
                 if (s3dEl.TryGetProperty("edgeStyles", out var esEl) && esEl.ValueKind == JsonValueKind.Object)
@@ -443,6 +475,196 @@ public static class CloudAiDiagramClient
         }
 
         return (summary, list);
+    }
+
+    public static (string Summary, List<BoardElement> Elements) ApplyStructuredEditPatchJson(
+        string rawJson,
+        IReadOnlyList<BoardElement> existing,
+        double spawnX,
+        double spawnY)
+    {
+        string cleaned = StripJsonCodeFence(rawJson);
+        using var doc = JsonDocument.Parse(cleaned);
+        var root = doc.RootElement;
+
+        // If model unexpectedly ignored delta schema and sent full solid3d/shapes instead, guard against losing untouched props
+        if (!root.TryGetProperty("patchSolid3D", out _) &&
+            !root.TryGetProperty("patchElements", out _) &&
+            !root.TryGetProperty("removeIndices", out _) &&
+            (root.TryGetProperty("shapes", out _) || root.TryGetProperty("solid3d", out _)))
+        {
+            var fallback = ParseStructuredDiagramJson(cleaned, spawnX, spawnY);
+            if (existing.OfType<Solid3DElement>().FirstOrDefault() is Solid3DElement origS3d &&
+                fallback.Elements.OfType<Solid3DElement>().FirstOrDefault() is Solid3DElement parsedS3d)
+            {
+                parsedS3d.Id = origS3d.Id;
+                parsedS3d.X = origS3d.X;
+                parsedS3d.Y = origS3d.Y;
+                parsedS3d.Width = origS3d.Width;
+                parsedS3d.Height = origS3d.Height;
+            }
+            return fallback;
+        }
+
+        string summary = root.TryGetProperty("summary", out var sumEl) && !string.IsNullOrWhiteSpace(sumEl.GetString())
+            ? sumEl.GetString()!
+            : "Đã chỉnh sửa đúng nội dung yêu cầu.";
+
+        var updated = existing.Select(e => e.Clone(newId: false)).ToList();
+
+        if (root.TryGetProperty("patchSolid3D", out var ps) && ps.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var s3d in updated.OfType<Solid3DElement>())
+            {
+                if (ps.TryGetProperty("yaw", out var yEl) && yEl.ValueKind == JsonValueKind.Number) s3d.YawDegrees = yEl.GetDouble();
+                if (ps.TryGetProperty("pitch", out var pEl) && pEl.ValueKind == JsonValueKind.Number) s3d.PitchDegrees = pEl.GetDouble();
+                if (ps.TryGetProperty("roll", out var rEl) && rEl.ValueKind == JsonValueKind.Number) s3d.RollDegrees = rEl.GetDouble();
+                if (ps.TryGetProperty("yawDelta", out var ydEl) && ydEl.ValueKind == JsonValueKind.Number) s3d.YawDegrees += ydEl.GetDouble();
+                if (ps.TryGetProperty("pitchDelta", out var pdEl) && pdEl.ValueKind == JsonValueKind.Number) s3d.PitchDegrees += pdEl.GetDouble();
+                if (ps.TryGetProperty("rollDelta", out var rdEl) && rdEl.ValueKind == JsonValueKind.Number) s3d.RollDegrees += rdEl.GetDouble();
+                if (ps.TryGetProperty("strokeColorHex", out var scEl) && scEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(scEl.GetString()))
+                    s3d.StrokeColorHex = scEl.GetString()!;
+                if (ps.TryGetProperty("fillColorHex", out var fcEl) && fcEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fcEl.GetString()))
+                    s3d.FillColorHex = fcEl.GetString()!;
+                if (ps.TryGetProperty("strokeThickness", out var stEl) && stEl.ValueKind == JsonValueKind.Number)
+                    s3d.StrokeThickness = Math.Clamp(stEl.GetDouble(), 0.8, 12);
+                if (ps.TryGetProperty("showLabels", out var slEl) && slEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    s3d.ShowLabels = slEl.GetBoolean();
+                if (ps.TryGetProperty("showAuxiliaryLines", out var salEl) && salEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    s3d.ShowAuxiliaryLines = salEl.GetBoolean();
+
+                if (ps.TryGetProperty("labelOverrides", out var loEl) && loEl.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in loEl.EnumerateObject())
+                        s3d.LabelOverrides[prop.Name] = prop.Value.GetString() ?? prop.Name;
+                }
+                if (ps.TryGetProperty("hideLabels", out var hlEl) && hlEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in hlEl.EnumerateArray())
+                        if (!string.IsNullOrWhiteSpace(item.GetString())) s3d.HiddenLabels.Add(item.GetString()!);
+                }
+                if (ps.TryGetProperty("showLabelsList", out var shlEl) && shlEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in shlEl.EnumerateArray())
+                        if (!string.IsNullOrWhiteSpace(item.GetString())) s3d.HiddenLabels.Remove(item.GetString()!);
+                }
+                if (ps.TryGetProperty("hideEdges", out var heEl) && heEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in heEl.EnumerateArray())
+                        if (!string.IsNullOrWhiteSpace(item.GetString())) s3d.HiddenEdges.Add(item.GetString()!);
+                }
+                if (ps.TryGetProperty("showEdges", out var seEl) && seEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in seEl.EnumerateArray())
+                        if (!string.IsNullOrWhiteSpace(item.GetString())) s3d.HiddenEdges.Remove(item.GetString()!);
+                }
+                if (ps.TryGetProperty("edgeStyles", out var esEl) && esEl.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in esEl.EnumerateObject())
+                    {
+                        if (!s3d.EdgeStyles.TryGetValue(prop.Name, out var style))
+                        {
+                            style = new Solid3DEdgeStyle();
+                            s3d.EdgeStyles[prop.Name] = style;
+                        }
+                        if (prop.Value.TryGetProperty("colorHex", out var cEl) && cEl.ValueKind == JsonValueKind.String) style.ColorHex = cEl.GetString();
+                        if (prop.Value.TryGetProperty("thickness", out var tEl) && tEl.ValueKind == JsonValueKind.Number) style.Thickness = tEl.GetDouble();
+                        if (prop.Value.TryGetProperty("dashed", out var dEl) && dEl.ValueKind is JsonValueKind.True or JsonValueKind.False) style.DashOverride = dEl.GetBoolean();
+                    }
+                }
+            }
+        }
+
+        if (root.TryGetProperty("patchElements", out var peArr) && peArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pe in peArr.EnumerateArray())
+            {
+                if (!pe.TryGetProperty("index", out var idxEl) || !idxEl.TryGetInt32(out int idx)) continue;
+                if (idx < 0 || idx >= updated.Count) continue;
+
+                var el = updated[idx];
+                double dx = pe.TryGetProperty("dx", out var dxEl) && dxEl.ValueKind == JsonValueKind.Number ? dxEl.GetDouble() : 0;
+                double dy = pe.TryGetProperty("dy", out var dyEl) && dyEl.ValueKind == JsonValueKind.Number ? dyEl.GetDouble() : 0;
+                if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6)
+                {
+                    el.X += dx;
+                    el.Y += dy;
+                    if (el is ShapeElement shMv && shMv.ControlPoints.Count > 0)
+                    {
+                        for (int k = 0; k < shMv.ControlPoints.Count; k++)
+                            shMv.ControlPoints[k] = shMv.ControlPoints[k] with { X = shMv.ControlPoints[k].X + dx, Y = shMv.ControlPoints[k].Y + dy };
+                    }
+                }
+
+                if (el is TextElement te)
+                {
+                    if (pe.TryGetProperty("text", out var txtEl) && txtEl.ValueKind == JsonValueKind.String && txtEl.GetString() != null)
+                        te.Text = txtEl.GetString()!;
+                    if (pe.TryGetProperty("colorHex", out var tcEl) && tcEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(tcEl.GetString()))
+                        te.ColorHex = tcEl.GetString()!;
+                }
+                else if (el is ShapeElement sh)
+                {
+                    if (pe.TryGetProperty("strokeColorHex", out var scEl) && scEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(scEl.GetString()))
+                        sh.StrokeColorHex = scEl.GetString()!;
+                    else if (pe.TryGetProperty("colorHex", out var cEl) && cEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(cEl.GetString()))
+                        sh.StrokeColorHex = cEl.GetString()!;
+                    if (pe.TryGetProperty("fillColorHex", out var fcEl) && fcEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fcEl.GetString()))
+                        sh.FillColorHex = fcEl.GetString()!;
+                    if (pe.TryGetProperty("strokeThickness", out var stEl) && stEl.ValueKind == JsonValueKind.Number)
+                        sh.StrokeThickness = Math.Clamp(stEl.GetDouble(), 0.5, 16);
+                    if (pe.TryGetProperty("isDashed", out var dEl) && dEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        bool dash = dEl.GetBoolean();
+                        sh.IsDashed = dash;
+                        sh.LineDashPattern = dash ? "Dash" : "Solid";
+                        if (sh.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine)
+                            sh.ShapeKind = dash ? ShapeKind.DashedLine : ShapeKind.Line;
+                    }
+                    if (pe.TryGetProperty("showCenter", out var sc2El) && sc2El.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        sh.ShowCenter = sc2El.GetBoolean();
+                    if (pe.TryGetProperty("centerLabel", out var clEl) && clEl.ValueKind == JsonValueKind.String && clEl.GetString() != null)
+                        sh.CenterLabel = clEl.GetString()!;
+                    if (pe.TryGetProperty("showRadius", out var srEl) && srEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        sh.ShowRadius = srEl.GetBoolean();
+                }
+            }
+        }
+
+        if (root.TryGetProperty("removeIndices", out var remArr) && remArr.ValueKind == JsonValueKind.Array)
+        {
+            var toRemove = new HashSet<int>();
+            foreach (var r in remArr.EnumerateArray())
+                if (r.TryGetInt32(out int ri) && ri >= 0 && ri < updated.Count) toRemove.Add(ri);
+            if (toRemove.Count > 0)
+                updated = updated.Where((_, idx) => !toRemove.Contains(idx)).ToList();
+        }
+
+        if (root.TryGetProperty("addShapes", out var addSh) && addSh.ValueKind == JsonValueKind.Array && addSh.GetArrayLength() > 0)
+        {
+            var extra = ParseStructuredDiagramJson(JsonSerializer.Serialize(new { shapes = addSh }), spawnX, spawnY);
+            updated.AddRange(extra.Elements);
+        }
+        if (root.TryGetProperty("addTexts", out var addTx) && addTx.ValueKind == JsonValueKind.Array && addTx.GetArrayLength() > 0)
+        {
+            var extra = ParseStructuredDiagramJson(JsonSerializer.Serialize(new { texts = addTx }), spawnX, spawnY);
+            updated.AddRange(extra.Elements);
+        }
+
+        return (summary, updated);
+    }
+
+    private static string StripJsonCodeFence(string rawJson)
+    {
+        string cleaned = rawJson.Trim();
+        if (cleaned.StartsWith("```"))
+        {
+            int firstNl = cleaned.IndexOf('\n');
+            int lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
+            if (firstNl >= 0 && lastFence > firstNl)
+                cleaned = cleaned[(firstNl + 1)..lastFence].Trim();
+        }
+        return cleaned;
     }
 
     private static string EncodePngBase64(BitmapSource image)

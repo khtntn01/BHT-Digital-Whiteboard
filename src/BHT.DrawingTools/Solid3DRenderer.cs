@@ -36,13 +36,27 @@ public static class Solid3DRenderer
             Dc.DrawGeometry(fillBrush, null, geo);
         }
 
+        public static bool IsAuxiliaryEdgeKey(Solid3DKind kind, string edgeKey)
+        {
+            if (edgeKey is "SO" or "BM" or "SG" or "Axis" or "Radius")
+                return true;
+            if (edgeKey is "AC" or "BD")
+                return kind is Solid3DKind.PyramidSquareRegular or Solid3DKind.PyramidSquarePerpSA;
+            return false;
+        }
+
         public void DrawStyledSegment(string edgeKey, Point p1, Point p2, string defaultColor, double defaultThickness, bool autoDashed)
         {
+            if (Source.HiddenEdges.Contains(edgeKey)) return;
+            bool hasCustomEdge = Source.EdgeStyles.TryGetValue(edgeKey, out var custom);
+            if (!Source.ShowAuxiliaryLines && IsAuxiliaryEdgeKey(Source.SolidKind, edgeKey) && !hasCustomEdge)
+                return;
+
             string color = defaultColor;
             double thickness = defaultThickness;
             bool dashed = autoDashed;
 
-            if (Source.EdgeStyles.TryGetValue(edgeKey, out var custom))
+            if (hasCustomEdge && custom != null)
             {
                 if (!string.IsNullOrWhiteSpace(custom.ColorHex)) color = custom.ColorHex!;
                 if (custom.Thickness.HasValue) thickness = Math.Clamp(custom.Thickness.Value, 0.8, 16);
@@ -252,37 +266,38 @@ public static class Solid3DRenderer
         double ry = usableH * 0.44;
         double yaw = el.YawDegrees * Math.PI / 180.0;
         double pitch = el.PitchDegrees * Math.PI / 180.0;
+        double roll = el.RollDegrees * Math.PI / 180.0;
 
         switch (el.SolidKind)
         {
             case Solid3DKind.PyramidSquareRegular:
-                BuildSquarePyramid(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush, perpAtA: false);
+                BuildSquarePyramid(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, perpAtA: false);
                 break;
             case Solid3DKind.PyramidSquarePerpSA:
-                BuildSquarePyramid(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush, perpAtA: true);
+                BuildSquarePyramid(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, perpAtA: true);
                 break;
             case Solid3DKind.PyramidTriangleRegular:
-                BuildTriangularPyramid(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush);
+                BuildTriangularPyramid(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush);
                 break;
             case Solid3DKind.Cuboid:
-                BuildCuboid(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush);
+                BuildCuboid(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush);
                 break;
             case Solid3DKind.TriangularPrism:
-                BuildTriangularPrism(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush);
+                BuildTriangularPrism(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush);
                 break;
             case Solid3DKind.Cone:
-                BuildCone(col, el, cx, cy, rx, ry, yaw, pitch, fillBrush);
+                BuildCone(col, el, cx, cy, rx, ry, yaw, pitch, roll, fillBrush);
                 break;
             case Solid3DKind.Cylinder:
-                BuildCylinder(col, el, cx, cy, rx, ry, yaw, pitch);
+                BuildCylinder(col, el, cx, cy, rx, ry, yaw, pitch, roll);
                 break;
             case Solid3DKind.Sphere:
-                BuildSphere(col, el, cx, cy, Math.Min(rx, ry) * 1.05, yaw, pitch, fillBrush);
+                BuildSphere(col, el, cx, cy, Math.Min(rx, ry) * 1.05, yaw, pitch, roll, fillBrush);
                 break;
         }
     }
 
-    private static ProjPt Project(Vec3 v, double cx, double cy, double rx, double ry, double yaw, double pitch)
+    private static ProjPt Project(Vec3 v, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll = 0)
     {
         double cyaw = Math.Cos(yaw), syaw = Math.Sin(yaw);
         double x1 = v.X * cyaw + v.Z * syaw;
@@ -292,7 +307,11 @@ public static class Solid3DRenderer
         double y2 = v.Y * cpitch - z1 * spitch;
         double z2 = v.Y * spitch + z1 * cpitch;
 
-        return new ProjPt(new Point(cx + x1 * rx, cy - y2 * ry), x1, y2, z2);
+        double croll = Math.Cos(roll), sroll = Math.Sin(roll);
+        double x3 = x1 * croll - y2 * sroll;
+        double y3 = x1 * sroll + y2 * croll;
+
+        return new ProjPt(new Point(cx + x3 * rx, cy - y3 * ry), x3, y3, z2);
     }
 
     private static string EdgeKey(string[] labels, int u, int v)
@@ -312,13 +331,13 @@ public static class Solid3DRenderer
         Vec3[] vertices,
         string[] labels,
         int[][] facesCcwOutward,
-        double cx, double cy, double rx, double ry, double yaw, double pitch,
+        double cx, double cy, double rx, double ry, double yaw, double pitch, double roll,
         Brush fillBrush,
         out ProjPt[] proj)
     {
         var pts = new ProjPt[vertices.Length];
         for (int i = 0; i < vertices.Length; i++)
-            pts[i] = Project(vertices[i], cx, cy, rx, ry, yaw, pitch);
+            pts[i] = Project(vertices[i], cx, cy, rx, ry, yaw, pitch, roll);
         proj = pts;
 
         bool[] faceVisible = new bool[facesCcwOutward.Length];
@@ -366,7 +385,7 @@ public static class Solid3DRenderer
     }
 
     private static void BuildSquarePyramid(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, Brush fillBrush, bool perpAtA)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll, Brush fillBrush, bool perpAtA)
     {
         var verts = new[]
         {
@@ -385,19 +404,22 @@ public static class Solid3DRenderer
             new[] { 4, 3, 0 }
         };
         string[] labels = { "A", "B", "C", "D", "S" };
-        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, fillBrush, out var proj);
+        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, out var proj);
 
         if (!perpAtA)
         {
-            var oProj = Project(new Vec3(0, -0.72, 0), cx, cy, rx, ry, yaw, pitch);
+            var oProj = Project(new Vec3(0, -0.72, 0), cx, cy, rx, ry, yaw, pitch, roll);
             double auxT = Math.Max(1.5, el.StrokeThickness * 0.72);
             col.DrawStyledSegment("AC", proj[0].Screen, proj[2].Screen, "#FF64748B", auxT, autoDashed: true);
             col.DrawStyledSegment("BD", proj[1].Screen, proj[3].Screen, "#FF64748B", auxT, autoDashed: true);
             col.DrawStyledSegment("SO", proj[4].Screen, oProj.Screen, "#FFDC2626", Math.Max(1.8, el.StrokeThickness * 0.9), autoDashed: true);
-            col.DrawRightAngle(oProj.Screen, proj[4].Screen, proj[2].Screen, 10, "#FFDC2626");
-            if (el.ShowLabels) col.DrawLabel("O", oProj.Screen.X - 6, oProj.Screen.Y + 4, 14, "#FFDC2626");
+            bool soShown = !el.HiddenEdges.Contains("SO") && (el.ShowAuxiliaryLines || el.EdgeStyles.ContainsKey("SO"));
+            if (soShown)
+                col.DrawRightAngle(oProj.Screen, proj[4].Screen, proj[2].Screen, 10, "#FFDC2626");
+            if (el.ShowLabels && (el.ShowAuxiliaryLines || !el.HiddenLabels.Contains("O")))
+                col.DrawLabel("O", oProj.Screen.X - 6, oProj.Screen.Y + 4, 14, "#FFDC2626");
         }
-        else
+        else if (el.ShowAuxiliaryLines)
         {
             col.DrawRightAngle(proj[0].Screen, proj[4].Screen, proj[3].Screen, 11, "#FFDC2626");
             col.DrawRightAngle(proj[0].Screen, proj[4].Screen, proj[1].Screen, 9, "#FFDC2626");
@@ -405,7 +427,7 @@ public static class Solid3DRenderer
     }
 
     private static void BuildTriangularPyramid(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, Brush fillBrush)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll, Brush fillBrush)
     {
         var verts = new[]
         {
@@ -422,18 +444,21 @@ public static class Solid3DRenderer
             new[] { 3, 2, 0 }
         };
         string[] labels = { "A", "B", "C", "S" };
-        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, fillBrush, out var proj);
+        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, out var proj);
 
-        var gProj = Project(new Vec3(0, -0.72, -0.04), cx, cy, rx, ry, yaw, pitch);
-        var mProj = Project(new Vec3(0, -0.72, -0.58), cx, cy, rx, ry, yaw, pitch);
+        var gProj = Project(new Vec3(0, -0.72, -0.04), cx, cy, rx, ry, yaw, pitch, roll);
+        var mProj = Project(new Vec3(0, -0.72, -0.58), cx, cy, rx, ry, yaw, pitch, roll);
         col.DrawStyledSegment("BM", proj[1].Screen, mProj.Screen, "#FF64748B", Math.Max(1.5, el.StrokeThickness * 0.72), autoDashed: true);
         col.DrawStyledSegment("SG", proj[3].Screen, gProj.Screen, "#FFDC2626", Math.Max(1.8, el.StrokeThickness * 0.9), autoDashed: true);
-        col.DrawRightAngle(gProj.Screen, proj[3].Screen, proj[2].Screen, 10, "#FFDC2626");
-        if (el.ShowLabels) col.DrawLabel("G", gProj.Screen.X - 15, gProj.Screen.Y - 2, 14, "#FFDC2626");
+        bool sgShown = !el.HiddenEdges.Contains("SG") && (el.ShowAuxiliaryLines || el.EdgeStyles.ContainsKey("SG"));
+        if (sgShown)
+            col.DrawRightAngle(gProj.Screen, proj[3].Screen, proj[2].Screen, 10, "#FFDC2626");
+        if (el.ShowLabels && (el.ShowAuxiliaryLines || !el.HiddenLabels.Contains("G")))
+            col.DrawLabel("G", gProj.Screen.X - 15, gProj.Screen.Y - 2, 14, "#FFDC2626");
     }
 
     private static void BuildCuboid(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, Brush fillBrush)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll, Brush fillBrush)
     {
         double w = 0.88, h = 0.85, d = 0.72;
         var verts = new[]
@@ -448,11 +473,11 @@ public static class Solid3DRenderer
             new[] { 0, 1, 5, 4 }, new[] { 2, 3, 7, 6 }
         };
         string[] labels = { "A", "B", "C", "D", "A'", "B'", "C'", "D'" };
-        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, fillBrush, out _);
+        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, out _);
     }
 
     private static void BuildTriangularPrism(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, Brush fillBrush)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll, Brush fillBrush)
     {
         double h = 0.88;
         var verts = new[]
@@ -466,15 +491,15 @@ public static class Solid3DRenderer
             new[] { 0, 1, 4, 3 }, new[] { 1, 2, 5, 4 }, new[] { 2, 0, 3, 5 }
         };
         string[] labels = { "A", "B", "C", "A'", "B'", "C'" };
-        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, fillBrush, out _);
+        DrawPolyhedron(col, el, verts, labels, faces, cx, cy, rx, ry, yaw, pitch, roll, fillBrush, out _);
     }
 
     private static void BuildCone(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, Brush fillBrush)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll, Brush fillBrush)
     {
-        var S = Project(new Vec3(0, 1.05, 0), cx, cy, rx, ry, yaw, pitch);
-        var O = Project(new Vec3(0, -0.78, 0), cx, cy, rx, ry, yaw, pitch);
-        var rPt = Project(new Vec3(0.95, -0.78, 0), cx, cy, rx, ry, yaw, pitch);
+        var S = Project(new Vec3(0, 1.05, 0), cx, cy, rx, ry, yaw, pitch, roll);
+        var O = Project(new Vec3(0, -0.78, 0), cx, cy, rx, ry, yaw, pitch, roll);
+        var rPt = Project(new Vec3(0.95, -0.78, 0), cx, cy, rx, ry, yaw, pitch, roll);
 
         const int segs = 48;
         var basePts = new ProjPt[segs];
@@ -484,7 +509,7 @@ public static class Solid3DRenderer
         for (int i = 0; i < segs; i++)
         {
             double ang = i * 2 * Math.PI / segs;
-            basePts[i] = Project(new Vec3(0.95 * Math.Cos(ang), -0.78, 0.95 * Math.Sin(ang)), cx, cy, rx, ry, yaw, pitch);
+            basePts[i] = Project(new Vec3(0.95 * Math.Cos(ang), -0.78, 0.95 * Math.Sin(ang)), cx, cy, rx, ry, yaw, pitch, roll);
             if (basePts[i].Screen.X < minX) { minX = basePts[i].Screen.X; leftIdx = i; }
             if (basePts[i].Screen.X > maxX) { maxX = basePts[i].Screen.X; rightIdx = i; }
         }
@@ -503,23 +528,28 @@ public static class Solid3DRenderer
         col.DrawStyledSegment("SlantRight", S.Screen, basePts[rightIdx].Screen, el.StrokeColorHex, el.StrokeThickness, autoDashed: false);
         col.DrawStyledSegment("SO", S.Screen, O.Screen, "#FFDC2626", Math.Max(1.8, el.StrokeThickness * 0.9), autoDashed: true);
         col.DrawStyledSegment("Radius", O.Screen, rPt.Screen, "#FF1D4ED8", Math.Max(1.5, el.StrokeThickness * 0.72), autoDashed: true);
-        col.DrawRightAngle(O.Screen, S.Screen, rPt.Screen, 10, "#FFDC2626");
+        bool soShown = !el.HiddenEdges.Contains("SO") && (el.ShowAuxiliaryLines || el.EdgeStyles.ContainsKey("SO"));
+        if (soShown)
+            col.DrawRightAngle(O.Screen, S.Screen, rPt.Screen, 10, "#FFDC2626");
 
         if (el.ShowLabels)
         {
             col.DrawRadialLabel("S", S.Screen, cx, cy, 16, el.StrokeColorHex);
-            col.DrawLabel("O", O.Screen.X - 15, O.Screen.Y + 3, 14, "#FFDC2626");
-            col.DrawLabel("r", (O.Screen.X + rPt.Screen.X) * 0.5, O.Screen.Y - 18, 14, el.StrokeColorHex);
-            col.DrawLabel("h", (O.Screen.X + S.Screen.X) * 0.5 - 14, (O.Screen.Y + S.Screen.Y) * 0.5, 14, "#FFDC2626");
+            if (el.ShowAuxiliaryLines || !el.HiddenLabels.Contains("O"))
+                col.DrawLabel("O", O.Screen.X - 15, O.Screen.Y + 3, 14, "#FFDC2626");
+            if (el.ShowAuxiliaryLines && !el.HiddenEdges.Contains("Radius"))
+                col.DrawLabel("r", (O.Screen.X + rPt.Screen.X) * 0.5, O.Screen.Y - 18, 14, el.StrokeColorHex);
+            if (soShown)
+                col.DrawLabel("h", (O.Screen.X + S.Screen.X) * 0.5 - 14, (O.Screen.Y + S.Screen.Y) * 0.5, 14, "#FFDC2626");
         }
     }
 
     private static void BuildCylinder(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double rx, double ry, double yaw, double pitch, double roll)
     {
-        var Otop = Project(new Vec3(0, 0.88, 0), cx, cy, rx, ry, yaw, pitch);
-        var Obot = Project(new Vec3(0, -0.88, 0), cx, cy, rx, ry, yaw, pitch);
-        var rPt = Project(new Vec3(0.92, -0.88, 0), cx, cy, rx, ry, yaw, pitch);
+        var Otop = Project(new Vec3(0, 0.88, 0), cx, cy, rx, ry, yaw, pitch, roll);
+        var Obot = Project(new Vec3(0, -0.88, 0), cx, cy, rx, ry, yaw, pitch, roll);
+        var rPt = Project(new Vec3(0.92, -0.88, 0), cx, cy, rx, ry, yaw, pitch, roll);
 
         const int segs = 48;
         var topPts = new ProjPt[segs];
@@ -531,8 +561,8 @@ public static class Solid3DRenderer
         {
             double ang = i * 2 * Math.PI / segs;
             double vx = 0.92 * Math.Cos(ang), vz = 0.92 * Math.Sin(ang);
-            topPts[i] = Project(new Vec3(vx, 0.88, vz), cx, cy, rx, ry, yaw, pitch);
-            botPts[i] = Project(new Vec3(vx, -0.88, vz), cx, cy, rx, ry, yaw, pitch);
+            topPts[i] = Project(new Vec3(vx, 0.88, vz), cx, cy, rx, ry, yaw, pitch, roll);
+            botPts[i] = Project(new Vec3(vx, -0.88, vz), cx, cy, rx, ry, yaw, pitch, roll);
             if (botPts[i].Screen.X < minX) { minX = botPts[i].Screen.X; leftIdx = i; }
             if (botPts[i].Screen.X > maxX) { maxX = botPts[i].Screen.X; rightIdx = i; }
         }
@@ -551,19 +581,21 @@ public static class Solid3DRenderer
         col.DrawStyledSegment("SideRight", topPts[rightIdx].Screen, botPts[rightIdx].Screen, el.StrokeColorHex, el.StrokeThickness, autoDashed: false);
         col.DrawStyledSegment("Axis", Otop.Screen, Obot.Screen, "#FFDC2626", Math.Max(1.8, el.StrokeThickness * 0.9), autoDashed: true);
         col.DrawStyledSegment("Radius", Obot.Screen, rPt.Screen, "#FF1D4ED8", Math.Max(1.5, el.StrokeThickness * 0.72), autoDashed: true);
-        col.DrawRightAngle(Obot.Screen, Otop.Screen, rPt.Screen, 10, "#FFDC2626");
+        bool axisShown = !el.HiddenEdges.Contains("Axis") && (el.ShowAuxiliaryLines || el.EdgeStyles.ContainsKey("Axis"));
+        if (axisShown)
+            col.DrawRightAngle(Obot.Screen, Otop.Screen, rPt.Screen, 10, "#FFDC2626");
 
         if (el.ShowLabels)
         {
-            col.DrawLabel("O'", Otop.Screen.X - 6, Otop.Screen.Y - 22, 14, "#FFDC2626");
-            col.DrawLabel("O", Obot.Screen.X - 15, Obot.Screen.Y + 3, 14, "#FFDC2626");
-            col.DrawLabel("r", (Obot.Screen.X + rPt.Screen.X) * 0.5, Obot.Screen.Y - 18, 14, el.StrokeColorHex);
-            col.DrawLabel("h", (Otop.Screen.X + Obot.Screen.X) * 0.5 - 14, (Otop.Screen.Y + Obot.Screen.Y) * 0.5, 14, "#FFDC2626");
+            if (axisShown) col.DrawLabel("O'", Otop.Screen.X - 6, Otop.Screen.Y - 22, 14, "#FFDC2626");
+            if (el.ShowAuxiliaryLines || !el.HiddenLabels.Contains("O")) col.DrawLabel("O", Obot.Screen.X - 15, Obot.Screen.Y + 3, 14, "#FFDC2626");
+            if (el.ShowAuxiliaryLines && !el.HiddenEdges.Contains("Radius")) col.DrawLabel("r", (Obot.Screen.X + rPt.Screen.X) * 0.5, Obot.Screen.Y - 18, 14, el.StrokeColorHex);
+            if (axisShown) col.DrawLabel("h", (Otop.Screen.X + Obot.Screen.X) * 0.5 - 14, (Otop.Screen.Y + Obot.Screen.Y) * 0.5, 14, "#FFDC2626");
         }
     }
 
     private static void BuildSphere(
-        DrawCollector col, Solid3DElement el, double cx, double cy, double r, double yaw, double pitch, Brush fillBrush)
+        DrawCollector col, Solid3DElement el, double cx, double cy, double r, double yaw, double pitch, double roll, Brush fillBrush)
     {
         if (col.Dc != null)
         {
@@ -601,7 +633,7 @@ public static class Solid3DRenderer
             {
                 double ang = i * 2 * Math.PI / segs;
                 var v = loop == 0 ? new Vec3(Math.Cos(ang), 0, Math.Sin(ang)) : new Vec3(Math.Cos(ang), Math.Sin(ang), 0);
-                pts[i] = Project(v, cx, cy, r, r, yaw, pitch);
+                pts[i] = Project(v, cx, cy, r, r, yaw, pitch, roll);
             }
             for (int i = 0; i < segs; i++)
             {
@@ -611,12 +643,14 @@ public static class Solid3DRenderer
             }
         }
 
-        var rEnd = Project(new Vec3(0.85, 0.52, 0), cx, cy, r, r, yaw, pitch);
+        var rEnd = Project(new Vec3(0.85, 0.52, 0), cx, cy, r, r, yaw, pitch, roll);
         col.DrawStyledSegment("Radius", new Point(cx, cy), rEnd.Screen, "#FFDC2626", Math.Max(1.8, el.StrokeThickness * 0.9), autoDashed: true);
         if (el.ShowLabels)
         {
-            col.DrawLabel("O", cx - 15, cy - 4, 15, "#FFDC2626");
-            col.DrawLabel("R", (cx + rEnd.Screen.X) * 0.5, (cy + rEnd.Screen.Y) * 0.5 - 16, 15, "#FFDC2626");
+            if (el.ShowAuxiliaryLines || !el.HiddenLabels.Contains("O"))
+                col.DrawLabel("O", cx - 15, cy - 4, 15, "#FFDC2626");
+            if (!el.HiddenEdges.Contains("Radius") && (el.ShowAuxiliaryLines || el.EdgeStyles.ContainsKey("Radius")))
+                col.DrawLabel("R", (cx + rEnd.Screen.X) * 0.5, (cy + rEnd.Screen.Y) * 0.5 - 16, 15, "#FFDC2626");
         }
     }
 }

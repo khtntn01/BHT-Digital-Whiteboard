@@ -271,32 +271,58 @@
                                         <ComboBoxItem Content="Hình trụ" Tag="Cylinder"/>
                                         <ComboBoxItem Content="Hình cầu" Tag="Sphere"/>
                                     </ComboBox>
-                                    <TextBlock Text="Kéo nút 3D phía trên khối hoặc giữ Alt + Kéo trên bảng để xoay tự do." TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                    <TextBlock Text="Kéo nút 🔄 3D phía trên khối (giữ Shift để xoay Z), giữ Alt+Kéo, hoặc bật chế độ xoay trực tiếp bên dưới:" TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                    <ToggleButton x:Name="BtnSel3DFreeRotate" Content="🔄 Bật kéo trực tiếp trên khối để xoay 3D tự do" Style="{StaticResource PillToggleStyle}" Margin="0,0,0,6" Padding="7,4" FontSize="11.5" Checked="BtnSel3DFreeRotate_Changed" Unchecked="BtnSel3DFreeRotate_Changed" ToolTip="Khi bật, kéo chuột/bút ngay trên khối 3D sẽ xoay 3 chiều (Yaw/Pitch); giữ Shift để xoay nghiêng Z (Roll)"/>
+
                                     <DockPanel Margin="0,0,0,2">
-                                        <TextBlock x:Name="TxtSel3DYawVal" DockPanel.Dock="Right" Text="28°" Width="42" TextAlignment="Right" FontSize="11"/>
-                                        <TextBlock Text="Xoay ngang (Yaw):" FontSize="11"/>
+                                        <DockPanel DockPanel.Dock="Right">
+                                            <TextBox x:Name="TxtSel3DYawBox" Width="46" Padding="2,1" FontSize="11" Text="28" TextAlignment="Center" Tag="Sel3DYaw" LostFocus="Sel3DAngleBox_Commit" KeyDown="InspectorBox_KeyDown"/>
+                                            <TextBlock Text="°" VerticalAlignment="Center" Margin="2,0,0,0" FontSize="11"/>
+                                        </DockPanel>
+                                        <TextBlock Text="Xoay ngang Y (Yaw):" FontSize="11" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,2">
                                         <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="Yaw|-1" ToolTip="Giảm 1°"/>
                                         <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="Yaw|1" ToolTip="Tăng 1°"/>
                                         <Slider x:Name="SldSel3DYaw" Minimum="-180" Maximum="180" Value="28" ValueChanged="Sel3DProp_Changed"/>
                                     </DockPanel>
+
                                     <DockPanel Margin="0,4,0,2">
-                                        <TextBlock x:Name="TxtSel3DPitchVal" DockPanel.Dock="Right" Text="22°" Width="42" TextAlignment="Right" FontSize="11"/>
-                                        <TextBlock Text="Nghiêng góc nhìn (Pitch):" FontSize="11"/>
+                                        <DockPanel DockPanel.Dock="Right">
+                                            <TextBox x:Name="TxtSel3DPitchBox" Width="46" Padding="2,1" FontSize="11" Text="22" TextAlignment="Center" Tag="Sel3DPitch" LostFocus="Sel3DAngleBox_Commit" KeyDown="InspectorBox_KeyDown"/>
+                                            <TextBlock Text="°" VerticalAlignment="Center" Margin="2,0,0,0" FontSize="11"/>
+                                        </DockPanel>
+                                        <TextBlock Text="Nghiêng đứng X (Pitch):" FontSize="11" VerticalAlignment="Center"/>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,2">
                                         <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="Pitch|-1" ToolTip="Giảm 1°"/>
                                         <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="Pitch|1" ToolTip="Tăng 1°"/>
-                                        <Slider x:Name="SldSel3DPitch" Minimum="-75" Maximum="75" Value="22" ValueChanged="Sel3DProp_Changed"/>
+                                        <Slider x:Name="SldSel3DPitch" Minimum="-180" Maximum="180" Value="22" ValueChanged="Sel3DProp_Changed"/>
                                     </DockPanel>
+
+                                    <DockPanel Margin="0,4,0,2">
+                                        <DockPanel DockPanel.Dock="Right">
+                                            <TextBox x:Name="TxtSel3DRollBox" Width="46" Padding="2,1" FontSize="11" Text="0" TextAlignment="Center" Tag="Sel3DRoll" LostFocus="Sel3DAngleBox_Commit" KeyDown="InspectorBox_KeyDown"/>
+                                            <TextBlock Text="°" VerticalAlignment="Center" Margin="2,0,0,0" FontSize="11"/>
+                                        </DockPanel>
+                                        <TextBlock Text="Xoay nghiêng trục Z (Roll):" FontSize="11" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,2">
+                                        <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="0,0,4,0" Click="StepSlider_Click" Tag="Roll|-1" ToolTip="Giảm 1°"/>
+                                        <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="6,1" Margin="4,0,0,0" Click="StepSlider_Click" Tag="Roll|1" ToolTip="Tăng 1°"/>
+                                        <Slider x:Name="SldSel3DRoll" Minimum="-180" Maximum="180" Value="0" ValueChanged="Sel3DProp_Changed"/>
+                                    </DockPanel>
+
                                     <WrapPanel Margin="0,5,0,5">
-                                        <Button Content="Mặc định" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="28|22"/>
-                                        <Button Content="↺ -45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="-45|22"/>
-                                        <Button Content="↻ +45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="45|22"/>
-                                        <Button Content="⬇ Từ trên" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="15|62"/>
+                                        <Button Content="Mặc định" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="28|22|0"/>
+                                        <Button Content="Thẳng 0°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="0|0|0"/>
+                                        <Button Content="↺ -45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="-45|22|0"/>
+                                        <Button Content="↻ +45°" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="45|22|0"/>
+                                        <Button Content="⬇ Từ trên" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="15|75|0"/>
+                                        <Button Content="⬆ Từ dưới" Style="{StaticResource ActionButtonStyle}" Padding="6,3" Margin="0,0,4,4" Click="Sel3DPreset_Click" Tag="15|-75|0"/>
                                     </WrapPanel>
-                                    <CheckBox x:Name="ChkSel3DLabels" Content="Hiện tất cả tên đỉnh &amp; ký hiệu" IsChecked="True" Margin="0,0,0,5" Checked="Sel3DProp_Changed" Unchecked="Sel3DProp_Changed"/>
+                                    <CheckBox x:Name="ChkSel3DLabels" Content="Hiện tất cả tên đỉnh &amp; ký hiệu" IsChecked="True" Margin="0,0,0,3" Checked="Sel3DProp_Changed" Unchecked="Sel3DProp_Changed"/>
+                                    <CheckBox x:Name="ChkSel3DAuxLines" Content="Hiện nét phụ (đường chéo / đường cao)" IsChecked="True" Margin="0,0,0,5" Checked="Sel3DProp_Changed" Unchecked="Sel3DProp_Changed"/>
                                     <TextBlock Text="Màu nét chung toàn khối 3D:" FontSize="11" Margin="0,0,0,3"/>
                                     <WrapPanel x:Name="Sel3DColors" Margin="0,0,0,4"/>
                                     <TextBlock Text="Màu tô mặt khối 3D:" FontSize="11" Margin="0,0,0,3"/>

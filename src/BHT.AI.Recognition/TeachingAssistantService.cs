@@ -306,20 +306,6 @@ public sealed class TeachingAssistantService
         string trimmed = editPrompt.Trim();
         string lower = trimmed.ToLowerInvariant();
 
-        if (CloudAiDiagramClient.HasUsableKey(cloudConfig))
-        {
-            try
-            {
-                var cloudRes = await CloudAiDiagramClient.GenerateOrEditAsync(trimmed, null, currentElements, spawnX, spawnY, cloudConfig!);
-                if (cloudRes.HasValue && cloudRes.Value.Elements.Count > 0)
-                    return new AiPromptResponse(cloudRes.Value.Summary, cloudRes.Value.Elements, "AI Cloud chỉnh sửa hình");
-            }
-            catch
-            {
-                // Continue with deterministic local editor
-            }
-        }
-
         var updated = currentElements.Select(e => e.Clone(newId: false)).ToList();
         var changes = new List<string>();
 
@@ -338,74 +324,227 @@ public sealed class TeachingAssistantService
                 te.Text = to;
                 changes.Add($"đổi {from} → {to}");
             }
-        }
-
-        // 2. Hide/Show labels: "ẩn O", "bỏ điểm O", "hiện O"
-        foreach (Match m in Regex.Matches(trimmed, @"(?:ẩn|bỏ)(?:\s+điểm|\s+tên)?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
-        {
-            string key = m.Groups[1].Value.Trim();
-            foreach (var s3d in updated.OfType<Solid3DElement>())
+            foreach (var sh in updated.OfType<ShapeElement>().Where(s => s.ShowCenter && string.Equals(s.CenterLabel?.Trim(), from, StringComparison.OrdinalIgnoreCase)))
             {
-                s3d.HiddenLabels.Add(key);
-                changes.Add($"ẩn {key}");
-            }
-            updated.RemoveAll(e => e is TextElement te && string.Equals(te.Text.Trim(), key, StringComparison.OrdinalIgnoreCase));
-        }
-        foreach (Match m in Regex.Matches(trimmed, @"hiện(?:\s+lại)?(?:\s+điểm|\s+tên)?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
-        {
-            string key = m.Groups[1].Value.Trim();
-            foreach (var s3d in updated.OfType<Solid3DElement>())
-            {
-                s3d.HiddenLabels.Remove(key);
-                changes.Add($"hiện {key}");
+                sh.CenterLabel = to;
+                changes.Add($"đổi tâm {from} → {to}");
             }
         }
 
-        // 3. Edge color / dashed / solid: "tô đỏ cạnh SA", "màu xanh cạnh AB", "nét đứt cạnh SB", "nét liền cạnh AD"
+        // 2. Hide/Show labels or specific edges ("ẩn O", "ẩn điểm S", "ẩn cạnh SO", "ẩn đường chéo AC", "hiện O")
+        foreach (Match m in Regex.Matches(trimmed, @"(?:ẩn|xóa|bỏ)(?:\s+(cạnh|đoạn|đường\s+chéo|đường\s+cao|đường))?(?:\s+(?:điểm|tên))?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
+        {
+            bool isEdgeVerb = !string.IsNullOrWhiteSpace(m.Groups[1].Value);
+            string rawKey = m.Groups[2].Value.Trim();
+            string upperKey = rawKey.ToUpperInvariant();
+            if (isEdgeVerb && upperKey.Length >= 2)
+            {
+                foreach (var s3d in updated.OfType<Solid3DElement>())
+                {
+                    s3d.HiddenEdges.Add(NormalizeSolidEdgeKey(upperKey));
+                    changes.Add($"ẩn cạnh {upperKey}");
+                }
+                var segMatch = Find2DSegmentForEdgeName(updated, upperKey);
+                if (segMatch != null)
+                {
+                    updated.Remove(segMatch);
+                    changes.Add($"xóa đoạn {upperKey}");
+                }
+            }
+            else
+            {
+                foreach (var s3d in updated.OfType<Solid3DElement>())
+                {
+                    s3d.HiddenLabels.Add(rawKey);
+                    changes.Add($"ẩn {rawKey}");
+                }
+                foreach (var sh in updated.OfType<ShapeElement>().Where(s => s.ShowCenter && string.Equals(s.CenterLabel?.Trim(), rawKey, StringComparison.OrdinalIgnoreCase)))
+                {
+                    sh.ShowCenter = false;
+                    changes.Add($"ẩn tâm {rawKey}");
+                }
+                updated.RemoveAll(e => e is TextElement te && string.Equals(te.Text.Trim(), rawKey, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        foreach (Match m in Regex.Matches(trimmed, @"hiện(?:\s+lại)?(?:\s+(cạnh|đoạn|đường\s+chéo|đường\s+cao|đường))?(?:\s+điểm|\s+tên)?\s+([A-Za-z0-9']+)", RegexOptions.IgnoreCase))
+        {
+            bool isEdgeVerb = !string.IsNullOrWhiteSpace(m.Groups[1].Value);
+            string rawKey = m.Groups[2].Value.Trim();
+            string upperKey = rawKey.ToUpperInvariant();
+            if (isEdgeVerb && upperKey.Length >= 2)
+            {
+                foreach (var s3d in updated.OfType<Solid3DElement>())
+                {
+                    s3d.HiddenEdges.Remove(NormalizeSolidEdgeKey(upperKey));
+                    if (!s3d.EdgeStyles.ContainsKey(NormalizeSolidEdgeKey(upperKey)))
+                        s3d.EdgeStyles[NormalizeSolidEdgeKey(upperKey)] = new Solid3DEdgeStyle();
+                    changes.Add($"hiện cạnh {upperKey}");
+                }
+            }
+            else
+            {
+                foreach (var s3d in updated.OfType<Solid3DElement>())
+                {
+                    s3d.HiddenLabels.Remove(rawKey);
+                    changes.Add($"hiện {rawKey}");
+                }
+                foreach (var sh in updated.OfType<ShapeElement>().Where(s => string.Equals(s.CenterLabel?.Trim(), rawKey, StringComparison.OrdinalIgnoreCase)))
+                {
+                    sh.ShowCenter = true;
+                    changes.Add($"hiện tâm {rawKey}");
+                }
+            }
+        }
+
+        // 3. Edge color / dashed / solid / thickness: works on BOTH Solid3D and 2D ShapeElement segments
         string? parsedColor = ParseColorKeyword(lower);
         bool? parsedDash = lower.Contains("nét đứt") ? true : (lower.Contains("nét liền") ? false : null);
-        var edgeMatch = Regex.Match(trimmed, @"(?:cạnh|đoạn|đường)\s+([A-Z]'?[A-Z]'?)", RegexOptions.IgnoreCase);
-        if (edgeMatch.Success && (parsedColor != null || parsedDash.HasValue))
+        double? parsedThick = null;
+        var thM = Regex.Match(lower, @"(?:độ\s*dày|dày|cỡ\s*nét)\s*(\d+(?:\.\d+)?)");
+        if (thM.Success && double.TryParse(thM.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double pv))
+            parsedThick = Math.Clamp(pv, 0.8, 12);
+
+        var edgeMatches = Regex.Matches(trimmed, @"(?:cạnh|đoạn|đường)\s+([A-Z]'?[A-Z]'?)", RegexOptions.IgnoreCase);
+        if (edgeMatches.Count > 0 && (parsedColor != null || parsedDash.HasValue || parsedThick.HasValue))
         {
-            string edgeKey = edgeMatch.Groups[1].Value.ToUpperInvariant();
-            foreach (var s3d in updated.OfType<Solid3DElement>())
+            foreach (Match em in edgeMatches)
             {
-                if (!s3d.EdgeStyles.TryGetValue(edgeKey, out var st))
+                string edgeKey = NormalizeSolidEdgeKey(em.Groups[1].Value.ToUpperInvariant());
+                foreach (var s3d in updated.OfType<Solid3DElement>())
                 {
-                    st = new Solid3DEdgeStyle();
-                    s3d.EdgeStyles[edgeKey] = st;
+                    if (!s3d.EdgeStyles.TryGetValue(edgeKey, out var st))
+                    {
+                        st = new Solid3DEdgeStyle();
+                        s3d.EdgeStyles[edgeKey] = st;
+                    }
+                    if (parsedColor != null) st.ColorHex = parsedColor;
+                    if (parsedDash.HasValue) st.DashOverride = parsedDash;
+                    if (parsedThick.HasValue) st.Thickness = parsedThick;
+                    changes.Add($"cập nhật cạnh {edgeKey}");
                 }
-                if (parsedColor != null) st.ColorHex = parsedColor;
-                if (parsedDash.HasValue) st.DashOverride = parsedDash;
-                changes.Add($"cập nhật cạnh {edgeKey}");
+                var seg = Find2DSegmentForEdgeName(updated, edgeKey);
+                if (seg != null)
+                {
+                    if (parsedColor != null) seg.StrokeColorHex = parsedColor;
+                    if (parsedThick.HasValue) seg.StrokeThickness = parsedThick.Value;
+                    if (parsedDash.HasValue)
+                    {
+                        seg.IsDashed = parsedDash.Value;
+                        seg.LineDashPattern = parsedDash.Value ? "Dash" : "Solid";
+                        if (seg.ShapeKind is ShapeKind.Line or ShapeKind.DashedLine)
+                            seg.ShapeKind = parsedDash.Value ? ShapeKind.DashedLine : ShapeKind.Line;
+                    }
+                    changes.Add($"cập nhật đoạn {edgeKey}");
+                }
             }
         }
-        else if (parsedColor != null && updated.OfType<Solid3DElement>().Any())
+        else if (edgeMatches.Count == 0 && (parsedColor != null || parsedDash.HasValue || parsedThick.HasValue))
         {
             foreach (var s3d in updated.OfType<Solid3DElement>())
-                s3d.StrokeColorHex = parsedColor;
-            changes.Add("đổi màu hình");
+            {
+                if (parsedColor != null) s3d.StrokeColorHex = parsedColor;
+                if (parsedThick.HasValue) s3d.StrokeThickness = parsedThick.Value;
+            }
+            if (!updated.OfType<Solid3DElement>().Any())
+            {
+                foreach (var sh in updated.OfType<ShapeElement>())
+                {
+                    if (parsedColor != null) sh.StrokeColorHex = parsedColor;
+                    if (parsedThick.HasValue) sh.StrokeThickness = parsedThick.Value;
+                    if (parsedDash.HasValue)
+                    {
+                        sh.IsDashed = parsedDash.Value;
+                        sh.LineDashPattern = parsedDash.Value ? "Dash" : "Solid";
+                    }
+                }
+            }
+            changes.Add("cập nhật thuộc tính nét vẽ");
         }
 
-        // 4. Rotate 3D: "xoay trái/phải N", "nghiêng lên/xuống N"
-        var rotMatch = Regex.Match(lower, @"(xoay|nghiêng|yaw|pitch)\s*(trái|phải|lên|xuống)?\s*(-?\d{1,3})");
-        if (rotMatch.Success && double.TryParse(rotMatch.Groups[3].Value, out double deg))
+        // 4. Rotate 3D: supports full 360 custom Yaw / Pitch / Roll
+        foreach (Match rotMatch in Regex.Matches(lower, @"(xoay|nghiêng|lật|yaw|pitch|roll)\s*(trái|phải|lên|xuống|ngang|z)?\s*(-?\d{1,3})"))
         {
+            if (!double.TryParse(rotMatch.Groups[3].Value, out double deg)) continue;
+            string verb = rotMatch.Groups[1].Value;
             string dir = rotMatch.Groups[2].Value;
             foreach (var s3d in updated.OfType<Solid3DElement>())
             {
-                if (rotMatch.Groups[1].Value is "nghiêng" or "pitch" || dir is "lên" or "xuống")
-                    s3d.PitchDegrees = Math.Clamp(s3d.PitchDegrees + (dir == "xuống" ? -deg : deg), -75, 75);
+                if (verb == "roll" || dir == "z")
+                    s3d.RollDegrees = NormalizeDeg(s3d.RollDegrees + deg);
+                else if (verb is "nghiêng" or "lật" or "pitch" || dir is "lên" or "xuống")
+                    s3d.PitchDegrees = NormalizeDeg(s3d.PitchDegrees + (dir == "xuống" ? -deg : deg));
                 else
-                    s3d.YawDegrees += (dir == "trái" ? -deg : deg);
+                    s3d.YawDegrees = NormalizeDeg(s3d.YawDegrees + (dir == "trái" ? -deg : deg));
                 changes.Add($"xoay hình 3D {deg}°");
             }
         }
 
-        if (changes.Count == 0)
-            return new AiPromptResponse("Không nhận ra thao tác chỉnh sửa cụ thể (ví dụ hợp lệ: \"đổi tên A thành M\", \"ẩn điểm O\", \"tô đỏ cạnh SA\", \"nét đứt cạnh SB\", \"xoay phải 30\").", updated, "Chưa đổi");
+        if (changes.Count > 0)
+            return new AiPromptResponse($"🔧 Đã chỉnh sửa đúng yêu cầu: {string.Join(", ", changes.Distinct())}.", updated, "Chỉnh sửa hình AI");
 
-        return new AiPromptResponse($"🔧 Đã chỉnh sửa hình: {string.Join(", ", changes.Distinct())}.", updated, "Chỉnh sửa hình AI");
+        // Delegate complex/freeform edits ONLY if deterministic patch didn't match, using strict JSON patch
+        if (CloudAiDiagramClient.HasUsableKey(cloudConfig))
+        {
+            try
+            {
+                var cloudRes = await CloudAiDiagramClient.GenerateOrEditAsync(trimmed, null, currentElements, spawnX, spawnY, cloudConfig!);
+                if (cloudRes.HasValue && cloudRes.Value.Elements.Count > 0)
+                    return new AiPromptResponse(cloudRes.Value.Summary, cloudRes.Value.Elements, "AI Cloud chỉnh sửa hình");
+            }
+            catch
+            {
+                // Fall through cleanly below
+            }
+        }
+
+        return new AiPromptResponse("Không nhận ra thao tác chỉnh sửa cụ thể (ví dụ hợp lệ: \"đổi tên A thành M\", \"ẩn O\", \"ẩn cạnh SO\", \"tô đỏ cạnh SA\", \"nét đứt cạnh AB\", \"xoay phải 30\").", updated, "Chưa đổi");
+    }
+
+    private static double NormalizeDeg(double deg)
+    {
+        while (deg > 180) deg -= 360;
+        while (deg < -180) deg += 360;
+        return deg;
+    }
+
+    private static string NormalizeSolidEdgeKey(string key)
+    {
+        if (key.Length == 2 && key[1] == 'S' && key[0] != 'S')
+            return "S" + key[0];
+        return key;
+    }
+
+    private static ShapeElement? Find2DSegmentForEdgeName(IReadOnlyList<BoardElement> elements, string edgeName)
+    {
+        if (edgeName.Length < 2) return null;
+        string pA = edgeName[0].ToString();
+        string pB = edgeName[1..];
+        var texts = elements.OfType<TextElement>().ToList();
+        var tA = texts.FirstOrDefault(t => string.Equals(t.Text.Trim(), pA, StringComparison.OrdinalIgnoreCase));
+        var tB = texts.FirstOrDefault(t => string.Equals(t.Text.Trim(), pB, StringComparison.OrdinalIgnoreCase));
+        if (tA == null || tB == null) return null;
+
+        var cA = new Point(tA.X + tA.Width * 0.5, tA.Y + tA.Height * 0.5);
+        var cB = new Point(tB.X + tB.Width * 0.5, tB.Y + tB.Height * 0.5);
+
+        ShapeElement? best = null;
+        double bestScore = 110.0;
+        foreach (var sh in elements.OfType<ShapeElement>())
+        {
+            if (sh.ShapeKind is not (ShapeKind.Line or ShapeKind.DashedLine or ShapeKind.Arrow)) continue;
+            var (ep1, ep2) = ObjectInspectorService.GetLineEndpoints(sh);
+            double d1 = Math.Sqrt(Math.Pow(ep1.X - cA.X, 2) + Math.Pow(ep1.Y - cA.Y, 2)) +
+                        Math.Sqrt(Math.Pow(ep2.X - cB.X, 2) + Math.Pow(ep2.Y - cB.Y, 2));
+            double d2 = Math.Sqrt(Math.Pow(ep2.X - cA.X, 2) + Math.Pow(ep2.Y - cA.Y, 2)) +
+                        Math.Sqrt(Math.Pow(ep1.X - cB.X, 2) + Math.Pow(ep1.Y - cB.Y, 2));
+            double score = Math.Min(d1, d2);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = sh;
+            }
+        }
+        return best;
     }
 
     private static string? ParseColorKeyword(string lower)
@@ -431,12 +570,16 @@ public sealed class TeachingAssistantService
             return new AiPromptResponse($"📈 Đã vẽ đồ thị {eq}.", drawn, $"Vẽ đồ thị {eq}");
         }
 
-        // 2. 3D Solid Geometry - strictly matches user vertices & requested altitude/center
+        // 2. 3D Solid Geometry - strictly matches user vertices & ONLY requested auxiliary lines
         if (lower.Contains("hình chóp") || lower.Contains("tứ diện") || Regex.IsMatch(trimmed, @"\b[A-Z]\.[A-Z]{3,4}\b"))
         {
             var m4 = Regex.Match(trimmed, @"\b([A-Z])\.([A-Z])([A-Z])([A-Z])([A-Z])\b");
             var m3 = Regex.Match(trimmed, @"\b([A-Z])\.([A-Z])([A-Z])([A-Z])\b");
-            bool isTri = lower.Contains("tam giác") || lower.Contains("tứ diện") || (m3.Success && !m4.Success);
+            var mBareTet = !m4.Success && !m3.Success && lower.Contains("tứ diện")
+                ? Regex.Match(trimmed, @"tứ\s+diện(?:\s+đều)?\s+([A-Z])([A-Z])([A-Z])([A-Z])\b", RegexOptions.IgnoreCase)
+                : Match.Empty;
+
+            bool isTri = lower.Contains("tam giác") || lower.Contains("tứ diện") || (m3.Success && !m4.Success) || mBareTet.Success;
             bool saPerp = lower.Contains("sa vuông") || lower.Contains("sa ⊥") || lower.Contains("sa perpendicular")
                 || (m4.Success && lower.Contains($"{m4.Groups[1].Value.ToLowerInvariant()}{m4.Groups[2].Value.ToLowerInvariant()} vuông"));
             var kind = isTri
@@ -461,10 +604,19 @@ public sealed class TeachingAssistantService
                     s3d.LabelOverrides["B"] = m3.Groups[3].Value;
                     s3d.LabelOverrides["C"] = m3.Groups[4].Value;
                 }
+                else if (mBareTet.Success)
+                {
+                    s3d.LabelOverrides["S"] = mBareTet.Groups[1].Value.ToUpperInvariant();
+                    s3d.LabelOverrides["A"] = mBareTet.Groups[2].Value.ToUpperInvariant();
+                    s3d.LabelOverrides["B"] = mBareTet.Groups[3].Value.ToUpperInvariant();
+                    s3d.LabelOverrides["C"] = mBareTet.Groups[4].Value.ToUpperInvariant();
+                }
 
-                // Strictly only show O / G if user asked for đều, tâm, đường cao, SO, SG
-                bool wantsCenter = lower.Contains("đều") || lower.Contains("tâm") || lower.Contains("đường cao")
-                    || Regex.IsMatch(lower, @"\b(so|sg)\b");
+                // Strictly ONLY draw O / G / AC / BD / SO / SG / BM if user requested them!
+                bool wantsCenter = lower.Contains("đều") || lower.Contains("tâm") || lower.Contains("đường cao") ||
+                                   lower.Contains("đường chéo") || lower.Contains("trọng tâm") || lower.Contains("trung tuyến") ||
+                                   Regex.IsMatch(lower, @"\b(so|sg|ac|bd|bm)\b");
+                s3d.ShowAuxiliaryLines = wantsCenter;
                 if (!wantsCenter)
                 {
                     s3d.HiddenLabels.Add("O");
@@ -474,19 +626,27 @@ public sealed class TeachingAssistantService
             drawn.AddRange(items);
             return new AiPromptResponse("📐 Đã vẽ hình chóp theo yêu cầu.", drawn, "Vẽ hình chóp 3D");
         }
+        bool wantsSolidAux = lower.Contains("tâm") || lower.Contains("bán kính") || lower.Contains("đường cao") ||
+                             lower.Contains("trục") || Regex.IsMatch(lower, @"\b(r|h|so)\b");
         if (lower.Contains("hình nón") || lower.Contains("mặt nón"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cone, spawnX, spawnY, 1.0, colorHex));
+            var items = GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cone, spawnX, spawnY, 1.0, colorHex);
+            if (items[0] is Solid3DElement s3d) s3d.ShowAuxiliaryLines = wantsSolidAux;
+            drawn.AddRange(items);
             return new AiPromptResponse("🔺 Đã vẽ hình nón theo yêu cầu.", drawn, "Vẽ hình nón 3D");
         }
         if (lower.Contains("hình trụ") || lower.Contains("mặt trụ"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cylinder, spawnX, spawnY, 1.0, colorHex));
+            var items = GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Cylinder, spawnX, spawnY, 1.0, colorHex);
+            if (items[0] is Solid3DElement s3d) s3d.ShowAuxiliaryLines = wantsSolidAux;
+            drawn.AddRange(items);
             return new AiPromptResponse("🛢 Đã vẽ hình trụ theo yêu cầu.", drawn, "Vẽ hình trụ 3D");
         }
         if (lower.Contains("hình cầu") || lower.Contains("mặt cầu"))
         {
-            drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Sphere, spawnX, spawnY, 1.0, colorHex));
+            var items = GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.Sphere, spawnX, spawnY, 1.0, colorHex);
+            if (items[0] is Solid3DElement s3d) s3d.ShowAuxiliaryLines = wantsSolidAux;
+            drawn.AddRange(items);
             return new AiPromptResponse("🌐 Đã vẽ hình cầu / mặt cầu theo yêu cầu.", drawn, "Vẽ hình cầu 3D");
         }
         if (lower.Contains("lăng trụ"))
@@ -660,6 +820,11 @@ public sealed class TeachingAssistantService
             drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.DivergingLens, spawnX, spawnY, 1.0));
             return new AiPromptResponse("🔍 Đã vẽ thấu kính phân kỳ.", drawn, "Vẽ thấu kính phân kỳ");
         }
+        if (lower.Contains("thấu kính hội tụ") && !(lower.Contains("vật") || lower.Contains("tạo ảnh") || lower.Contains("ảnh")))
+        {
+            drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.ConvergingLens, spawnX, spawnY, 1.0));
+            return new AiPromptResponse("🔍 Đã vẽ thấu kính hội tụ.", drawn, "Vẽ thấu kính hội tụ");
+        }
         if (lower.Contains("vật sáng") || lower.Contains("tạo ảnh") || (lower.Contains("thấu kính") && lower.Contains("ab")))
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.LensObjectImage, spawnX, spawnY, 1.0, colorHex));
@@ -669,11 +834,6 @@ public sealed class TeachingAssistantService
         {
             drawn.AddRange(GeometryAndPhysicsDiagramBuilder.Build(DiagramKind.CommunicatingVessels, spawnX, spawnY, 1.0, colorHex));
             return new AiPromptResponse("🧪 Đã vẽ bình thông nhau.", drawn, "Vẽ bình thông nhau");
-        }
-        if (lower.Contains("thấu kính hội tụ"))
-        {
-            drawn.AddRange(PhysicsDiagramBuilder.BuildPhysicsSymbol(PhysicsSymbolKind.ConvergingLens, spawnX, spawnY, 1.0));
-            return new AiPromptResponse("🔍 Đã vẽ thấu kính hội tụ.", drawn, "Vẽ thấu kính hội tụ");
         }
         if (lower.Contains("mặt phẳng nghiêng"))
         {

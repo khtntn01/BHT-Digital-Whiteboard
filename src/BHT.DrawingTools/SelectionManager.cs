@@ -346,14 +346,16 @@ public sealed class SelectionManager
         if (SelectedElementIds.Count == 1 &&
             page.Elements.FirstOrDefault(e => SelectedElementIds.Contains(e.Id)) is Solid3DElement)
         {
-            double stemTop = rect.Top - 26.0 / zoom;
-            var orbitPen = new Pen(new SolidColorBrush(Color.FromRgb(124, 58, 237)), 1.6 / zoom);
+            double stemTop = rect.Top - 28.0 / zoom;
+            var orbitPen = new Pen(new SolidColorBrush(Color.FromRgb(124, 58, 237)), 1.8 / zoom);
             orbitPen.Freeze();
             dc.DrawLine(orbitPen, new Point(cx, rect.Top), new Point(cx, stemTop));
-            double r = 9.0 / zoom;
-            dc.DrawEllipse(Brushes.White, orbitPen, new Point(cx, stemTop), r, r);
+            double r = 12.0 / zoom;
+            var badgeBg = new SolidColorBrush(Color.FromRgb(245, 243, 255));
+            badgeBg.Freeze();
+            dc.DrawEllipse(badgeBg, orbitPen, new Point(cx, stemTop), r, r);
             var ft = new FormattedText("3D", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"), 8.5 / zoom, new SolidColorBrush(Color.FromRgb(124, 58, 237)), 1.0);
+                new Typeface("Segoe UI"), 9.5 / zoom, new SolidColorBrush(Color.FromRgb(109, 40, 217)), 1.0);
             dc.DrawText(ft, new Point(cx - ft.Width * 0.5, stemTop - ft.Height * 0.5));
         }
     }

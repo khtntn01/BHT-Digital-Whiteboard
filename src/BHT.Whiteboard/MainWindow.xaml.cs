@@ -1073,6 +1073,8 @@ public partial class MainWindow : Window
             if (!_canvasController.Selection.HasSelection)
             {
                 _inspectorTargetKey = null;
+                _canvasController.Is3DFreeRotateMode = false;
+                if (BtnSel3DFreeRotate != null) BtnSel3DFreeRotate.IsChecked = false;
                 if (_activeToolPanelKey != "Select" && _activeToolPanelKey != "HandPan")
                 {
                     ShowRightPropertiesFor(_activeToolPanelKey);
@@ -1171,6 +1173,12 @@ public partial class MainWindow : Window
                 }
             }
 
+            if (!state.ShowSolid3D)
+            {
+                _canvasController.Is3DFreeRotateMode = false;
+                if (BtnSel3DFreeRotate != null) BtnSel3DFreeRotate.IsChecked = false;
+            }
+
             if (state.ShowSolid3D && state.PrimarySolid3D is Solid3DElement s3d && Sel3DProps != null)
             {
                 Sel3DProps.Visibility = Visibility.Visible;
@@ -1187,10 +1195,14 @@ public partial class MainWindow : Window
                     }
                 }
                 SldSel3DYaw.Value = Math.Clamp(s3d.YawDegrees, -180, 180);
-                SldSel3DPitch.Value = Math.Clamp(s3d.PitchDegrees, -75, 75);
-                TxtSel3DYawVal.Text = $"{Math.Round(s3d.YawDegrees)}°";
-                TxtSel3DPitchVal.Text = $"{Math.Round(s3d.PitchDegrees)}°";
+                SldSel3DPitch.Value = Math.Clamp(s3d.PitchDegrees, -180, 180);
+                if (SldSel3DRoll != null) SldSel3DRoll.Value = Math.Clamp(s3d.RollDegrees, -180, 180);
+                if (TxtSel3DYawBox != null) TxtSel3DYawBox.Text = $"{Math.Round(s3d.YawDegrees)}";
+                if (TxtSel3DPitchBox != null) TxtSel3DPitchBox.Text = $"{Math.Round(s3d.PitchDegrees)}";
+                if (TxtSel3DRollBox != null) TxtSel3DRollBox.Text = $"{Math.Round(s3d.RollDegrees)}";
+                if (BtnSel3DFreeRotate != null) BtnSel3DFreeRotate.IsChecked = _canvasController.Is3DFreeRotateMode;
                 ChkSel3DLabels.IsChecked = s3d.ShowLabels;
+                if (ChkSel3DAuxLines != null) ChkSel3DAuxLines.IsChecked = s3d.ShowAuxiliaryLines;
                 SldSel3DThickness.Value = Math.Clamp(s3d.StrokeThickness, 1, 10);
                 if (TxtSel3DThickVal != null) TxtSel3DThickVal.Text = $"{s3d.StrokeThickness:0.0}";
                 if (SldSel3DOpacity != null) SldSel3DOpacity.Value = Math.Clamp(s3d.Opacity, 0.1, 1.0);
@@ -1802,6 +1814,10 @@ public partial class MainWindow : Window
             case "Pitch":
                 SldSel3DPitch.Value = Math.Clamp(SldSel3DPitch.Value + delta, SldSel3DPitch.Minimum, SldSel3DPitch.Maximum);
                 break;
+            case "Roll":
+                if (SldSel3DRoll != null)
+                    SldSel3DRoll.Value = Math.Clamp(SldSel3DRoll.Value + delta, SldSel3DRoll.Minimum, SldSel3DRoll.Maximum);
+                break;
             case "Thick3D":
                 SldSel3DThickness.Value = Math.Clamp(SldSel3DThickness.Value + delta, SldSel3DThickness.Minimum, SldSel3DThickness.Maximum);
                 break;
@@ -1924,6 +1940,9 @@ public partial class MainWindow : Window
         {
             case "ApplySize": BtnApplySelectedSize_Click(sender, e); break;
             case "Rename3DPoint": BtnRename3DPoint_Click(sender, e); break;
+            case "Sel3DYaw":
+            case "Sel3DPitch":
+            case "Sel3DRoll": Sel3DAngleBox_Commit(sender, e); break;
             case "SquareSide": SelSquareMetric_Commit(sender, e); break;
             case "CircleR": SelCircleMetric_Commit(sender, e); break;
             case "CircleD": SelCircleDiameter_Commit(sender, e); break;
@@ -1987,14 +2006,44 @@ public partial class MainWindow : Window
         }
     }
 
+    private void BtnSel3DFreeRotate_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || _isUpdatingInspector || _canvasController == null) return;
+        _canvasController.Is3DFreeRotateMode = BtnSel3DFreeRotate?.IsChecked == true;
+        if (_canvasController.Is3DFreeRotateMode)
+        {
+            InkSurface.CurrentTool = ActiveTool.Select;
+            SelectLeftToolToggle(ToolSelect);
+            TxtSaveStatus.Text = "🔄 Đang bật Xoay 3D tự do: kéo chuột/bút trực tiếp trên khối để xoay Yaw/Pitch (giữ Shift để xoay trục Z)";
+        }
+        else
+        {
+            TxtSaveStatus.Text = "● Đã tắt chế độ kéo xoay 3D trực tiếp (kéo khối để di chuyển, kéo nút 🔄 3D để xoay)";
+        }
+    }
+
+    private void Sel3DAngleBox_Commit(object sender, RoutedEventArgs e)
+    {
+        if (!CanApplyInspectorChanges()) return;
+        if (TryParseInvariant(TxtSel3DYawBox?.Text, out double yVal))
+            SldSel3DYaw.Value = Math.Clamp(yVal, -180, 180);
+        if (TryParseInvariant(TxtSel3DPitchBox?.Text, out double pVal))
+            SldSel3DPitch.Value = Math.Clamp(pVal, -180, 180);
+        if (SldSel3DRoll != null && TryParseInvariant(TxtSel3DRollBox?.Text, out double rVal))
+            SldSel3DRoll.Value = Math.Clamp(rVal, -180, 180);
+    }
+
     private void Sel3DProp_Changed(object sender, RoutedEventArgs e)
     {
         if (!CanApplyInspectorChanges() || Sel3DProps == null) return;
         double yaw = Math.Round(SldSel3DYaw.Value, 1);
         double pitch = Math.Round(SldSel3DPitch.Value, 1);
-        TxtSel3DYawVal.Text = $"{yaw:0}°";
-        TxtSel3DPitchVal.Text = $"{pitch:0}°";
+        double roll = Math.Round(SldSel3DRoll?.Value ?? 0.0, 1);
+        if (TxtSel3DYawBox != null) TxtSel3DYawBox.Text = $"{yaw:0.#}";
+        if (TxtSel3DPitchBox != null) TxtSel3DPitchBox.Text = $"{pitch:0.#}";
+        if (TxtSel3DRollBox != null) TxtSel3DRollBox.Text = $"{roll:0.#}";
         bool showLabels = ChkSel3DLabels.IsChecked == true;
+        bool showAux = ChkSel3DAuxLines?.IsChecked != false;
         double t = Math.Round(SldSel3DThickness.Value, 1);
         if (TxtSel3DThickVal != null) TxtSel3DThickVal.Text = $"{t:0.0}";
         double op = Math.Round(SldSel3DOpacity?.Value ?? 1.0, 2);
@@ -2004,7 +2053,9 @@ public partial class MainWindow : Window
         {
             s3d.YawDegrees = yaw;
             s3d.PitchDegrees = pitch;
+            s3d.RollDegrees = roll;
             s3d.ShowLabels = showLabels;
+            s3d.ShowAuxiliaryLines = showAux;
             s3d.StrokeThickness = t;
             s3d.Opacity = op;
         }
@@ -2015,13 +2066,21 @@ public partial class MainWindow : Window
     private void Sel3DPreset_Click(object sender, RoutedEventArgs e)
     {
         if (!CanApplyInspectorChanges() || sender is not Button b) return;
-        var parts = (b.Tag?.ToString() ?? "28|22").Split('|');
-        if (parts.Length == 2 &&
+        var parts = (b.Tag?.ToString() ?? "28|22|0").Split('|');
+        if (parts.Length >= 2 &&
             double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out double yaw) &&
             double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out double pitch))
         {
-            SldSel3DYaw.Value = yaw;
-            SldSel3DPitch.Value = pitch;
+            double roll = parts.Length >= 3 && double.TryParse(parts[2], System.Globalization.CultureInfo.InvariantCulture, out double rv) ? rv : 0.0;
+            _isUpdatingInspector = true;
+            try
+            {
+                SldSel3DYaw.Value = Math.Clamp(yaw, -180, 180);
+                SldSel3DPitch.Value = Math.Clamp(pitch, -180, 180);
+                if (SldSel3DRoll != null) SldSel3DRoll.Value = Math.Clamp(roll, -180, 180);
+            }
+            finally { _isUpdatingInspector = false; }
+            Sel3DProp_Changed(sender, e);
         }
     }
 
@@ -2032,10 +2091,18 @@ public partial class MainWindow : Window
         GetViewportCenterWorld(out double wx, out double wy);
         var solid = GeometryAndPhysicsDiagramBuilder.CreateSolid3D(kind, wx, wy, 1.0, InkSurface.CurrentColorHex, Math.Max(2.2, InkSurface.CurrentThickness));
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, solid, $"Chèn hình 3D ({kind})"));
+        InkSurface.CurrentTool = ActiveTool.Select;
+        SelectLeftToolToggle(ToolSelect);
+        _activeToolPanelKey = "Select";
         _canvasController.Selection.Clear();
+        _canvasController.Selection.SelectedElementIds.Add(solid.Id);
+        _inspectorTargetKey = null;
+        ShowRightPropertiesFor("Select");
+        UpdateSelectionSizeReadout();
         InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
         MarkDirty();
-        TxtSaveStatus.Text = $"● Đã chèn khối 3D {kind} (dùng ⬚ Chọn để xoay 3D)";
+        TxtSaveStatus.Text = $"● Đã chèn khối 3D {kind} — kéo nút 🔄 3D hoặc chỉnh góc Yaw/Pitch/Roll bên phải";
     }
 
     private bool CanApplyInspectorChanges() =>
@@ -4080,9 +4147,25 @@ public partial class MainWindow : Window
         BoardElement.AssignGroup(items);
         var cmds = items.Select(el => new AddElementCommand(ActivePage, el, $"Thả mẫu {name}")).ToList();
         GetUndoManager(ActivePage).ExecuteCommand(new CompositeCommand($"Thả mẫu {name}", cmds));
+
+        if (category == "Solid3D" && items[0] is Solid3DElement droppedSolid)
+        {
+            InkSurface.CurrentTool = ActiveTool.Select;
+            SelectLeftToolToggle(ToolSelect);
+            _activeToolPanelKey = "Select";
+            _canvasController.Selection.Clear();
+            _canvasController.Selection.SelectedElementIds.Add(droppedSolid.Id);
+            _inspectorTargetKey = null;
+            ShowRightPropertiesFor("Select");
+            UpdateSelectionSizeReadout();
+        }
+
         InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
         MarkDirty();
-        TxtSaveStatus.Text = $"● Đã thả mẫu {name} (đã gộp nhóm — click để chọn/chỉnh hoặc bấm 🔓 Tách nhóm)";
+        TxtSaveStatus.Text = category == "Solid3D"
+            ? $"● Đã thêm khối 3D {name} — kéo nút 🔄 3D hoặc chỉnh góc xoay tùy ý bên phải"
+            : $"● Đã thả mẫu {name} (đã gộp nhóm — click để chọn/chỉnh hoặc bấm 🔓 Tách nhóm)";
     }
 
     private void MainWindow_Drop(object sender, DragEventArgs e)
@@ -4569,9 +4652,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        GetViewportCenterWorld(out double wx, out double wy);
+        double anchorX = _lastAiDrawnElements[0].X;
+        double anchorY = _lastAiDrawnElements[0].Y;
         var cloudCfg = BuildCloudAiConfig();
-        var resp = await _teachingAssistant.EditAiDrawnElementsAsync(editPrompt, _lastAiDrawnElements, wx, wy, cloudCfg);
+        var resp = await _teachingAssistant.EditAiDrawnElementsAsync(editPrompt, _lastAiDrawnElements, anchorX, anchorY, cloudCfg);
         TxtAiReply.Text = resp.AnswerText;
 
         if (resp.DrawnElements.Count > 0)
@@ -4784,18 +4868,30 @@ public partial class MainWindow : Window
 
     private void BtnInsertMask_Click(object sender, RoutedEventArgs e)
     {
+        CloseAllPopups();
         GetViewportCenterWorld(out double wx, out double wy);
         var mask = new MaskCurtainElement
         {
-            X = wx,
-            Y = wy,
+            X = wx - 180,
+            Y = wy - 70,
             Width = 360,
             Height = 140,
             Label = "Nhấp đúp để mở nội dung ẩn"
         };
         GetUndoManager(ActivePage).ExecuteCommand(new AddElementCommand(ActivePage, mask, "Thêm rèm che câu hỏi"));
+
+        InkSurface.CurrentTool = ActiveTool.Select;
+        SelectLeftToolToggle(ToolSelect);
+        _activeToolPanelKey = "Select";
+        _canvasController.Selection.Clear();
+        _canvasController.Selection.SelectedElementIds.Add(mask.Id);
+        _inspectorTargetKey = null;
+        ShowRightPropertiesFor("Select");
+        UpdateSelectionSizeReadout();
         InkSurface.RefreshElements();
+        InkSurface.RefreshOverlay();
         MarkDirty();
+        TxtSaveStatus.Text = "● Đã thêm Rèm che đáp án (đang ở chế độ Chọn để kéo điều chỉnh kích thước)";
     }
 
     private void BtnSnapshot_Click(object sender, RoutedEventArgs e)

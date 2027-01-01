@@ -345,14 +345,17 @@ public sealed class Solid3DElement : BoardElement
     public Solid3DKind SolidKind { get; set; } = Solid3DKind.PyramidSquareRegular;
     public double YawDegrees { get; set; } = 28.0;
     public double PitchDegrees { get; set; } = 22.0;
+    public double RollDegrees { get; set; } = 0.0;
     public string StrokeColorHex { get; set; } = "#FF1E293B";
     public string FillColorHex { get; set; } = "#123B82F6";
     public double StrokeThickness { get; set; } = 2.6;
     public double Opacity { get; set; } = 1.0;
     public bool ShowLabels { get; set; } = true;
+    public bool ShowAuxiliaryLines { get; set; } = true;
     public Dictionary<string, Solid3DEdgeStyle> EdgeStyles { get; set; } = new();
     public Dictionary<string, string> LabelOverrides { get; set; } = new();
     public HashSet<string> HiddenLabels { get; set; } = new();
+    public HashSet<string> HiddenEdges { get; set; } = new();
 
     public override BoardElement Clone(bool newId = false) => new Solid3DElement
     {
@@ -369,13 +372,16 @@ public sealed class Solid3DElement : BoardElement
         SolidKind = SolidKind,
         YawDegrees = YawDegrees,
         PitchDegrees = PitchDegrees,
+        RollDegrees = RollDegrees,
         StrokeColorHex = StrokeColorHex,
         FillColorHex = FillColorHex,
         StrokeThickness = StrokeThickness,
         Opacity = Opacity,
         ShowLabels = ShowLabels,
+        ShowAuxiliaryLines = ShowAuxiliaryLines,
         EdgeStyles = EdgeStyles.ToDictionary(kv => kv.Key, kv => kv.Value.Clone()),
         LabelOverrides = new Dictionary<string, string>(LabelOverrides),
-        HiddenLabels = new HashSet<string>(HiddenLabels)
+        HiddenLabels = new HashSet<string>(HiddenLabels),
+        HiddenEdges = new HashSet<string>(HiddenEdges)
     };
 }
