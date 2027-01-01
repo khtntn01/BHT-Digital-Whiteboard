@@ -107,6 +107,42 @@ public static class CloudAiDiagramClient
         return ParseStructuredDiagramJson(rawJson, spawnX, spawnY);
     }
 
+    public static async Task<string?> RecognizeHandwritingAsync(
+        BitmapSource image,
+        CloudAiConfig cfg,
+        CancellationToken ct = default)
+    {
+        if (!HasUsableKey(cfg)) return null;
+
+        bool useGoogle = string.Equals(cfg.Provider, "Google", StringComparison.OrdinalIgnoreCase) ||
+            (string.Equals(cfg.Provider, "Auto", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(cfg.GoogleApiKey));
+        bool useOpenAi = !useGoogle && !string.IsNullOrWhiteSpace(cfg.OpenAiApiKey) &&
+            !string.Equals(cfg.Provider, "Offline", StringComparison.OrdinalIgnoreCase);
+        if (!useGoogle && !useOpenAi) return null;
+
+        string sys = "You are a precise Vietnamese Handwriting OCR engine. " +
+                     "Transcribe VERBATIM the exact handwritten Vietnamese words, numbers, and mathematical expressions visible in the image line by line. " +
+                     "Preserve EVERY Vietnamese diacritic (ă, â, đ, ê, ô, ơ, ư, sắc, huyền, hỏi, ngã, nặng) and line breaks accurately. " +
+                     "Do NOT solve, explain, translate, or add extra text. " +
+                     "Respond ONLY with JSON matching schema: {\"text\": \"transcribed text with \\n line breaks\"}.";
+        string pngBase64 = EncodePngBase64(image);
+
+        string rawJson = useGoogle
+            ? await CallGoogleGeminiAsync(cfg.GoogleApiKey.Trim(), cfg.GoogleModel, sys, "Transcribe the handwritten text in this whiteboard image verbatim.", pngBase64, ct)
+            : await CallOpenAiAsync(cfg.OpenAiApiKey.Trim(), cfg.OpenAiModel, sys, "Transcribe the handwritten text in this whiteboard image verbatim.", pngBase64, ct);
+
+        string cleaned = rawJson.Trim();
+        if (cleaned.StartsWith("```"))
+        {
+            int firstNl = cleaned.IndexOf('\n');
+            int lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
+            if (firstNl >= 0 && lastFence > firstNl)
+                cleaned = cleaned[(firstNl + 1)..lastFence].Trim();
+        }
+        using var doc = JsonDocument.Parse(cleaned);
+        return doc.RootElement.TryGetProperty("text", out var tEl) ? tEl.GetString() : null;
+    }
+
     private static string BuildStrictSystemPrompt(IReadOnlyList<BoardElement>? existing, double spawnX, double spawnY)
     {
         var sb = new StringBuilder();

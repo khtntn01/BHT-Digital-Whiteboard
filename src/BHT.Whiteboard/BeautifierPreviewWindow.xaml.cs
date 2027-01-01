@@ -13,6 +13,7 @@ public partial class BeautifierPreviewWindow : Window
 {
     private readonly HandwritingBeautifierService _service = new();
     private readonly List<StrokeData> _sourceStrokes;
+    private readonly Func<IReadOnlyList<StrokeData>, Task<(string? Text, string EngineName)>>? _cloudOcr;
     private bool _isInitializing = true;
 
     public BeautifyResult? CurrentResult { get; private set; }
@@ -31,10 +32,12 @@ public partial class BeautifierPreviewWindow : Window
         BeautifyMode defaultMode = BeautifyMode.HandwritingToText,
         double defaultIntensity = 0.85,
         string defaultFontFamily = "Segoe UI",
-        double defaultFontSize = 26)
+        double defaultFontSize = 26,
+        Func<IReadOnlyList<StrokeData>, Task<(string? Text, string EngineName)>>? cloudOcr = null)
     {
         InitializeComponent();
         _sourceStrokes = targetStrokes.Select(s => s.Clone()).ToList();
+        _cloudOcr = cloudOcr;
 
         PopulateFontFamilies(defaultFontFamily);
         SelectFontSize(defaultFontSize);
@@ -106,7 +109,7 @@ public partial class BeautifierPreviewWindow : Window
         var mode = GetSelectedMode();
         double intensity = SldIntensity.Value / 100.0;
 
-        CurrentResult = await _service.BeautifyAsync(_sourceStrokes, mode, intensity);
+        CurrentResult = await _service.BeautifyAsync(_sourceStrokes, mode, intensity, _cloudOcr);
 
         var origForRender = CurrentResult.OriginalStrokes
             .Select(s =>
@@ -152,7 +155,7 @@ public partial class BeautifierPreviewWindow : Window
         var mb = CurrentResult.MetricsBefore;
         var ma = CurrentResult.MetricsAfter;
         TxtMetrics.Text = mode == BeautifyMode.HandwritingToText
-            ? $"AI đã đọc {mb.LineCount} hàng chữ ({mb.WordCount} từ, {mb.DiacriticsPreservedCount} dấu tiếng Việt) → Căn thẳng hàng theo font '{SelectedOutputFontFamily}'"
+            ? $"AI ({CurrentResult.EngineInfo}) đã đọc {mb.LineCount} hàng chữ ({mb.WordCount} từ) → Font '{SelectedOutputFontFamily}'"
             : $"Phân tích: {mb.LineCount} dòng • {mb.WordCount} từ • Độ nghiêng dòng: {mb.BaselineTiltDegrees:0.0}° → {ma.BaselineTiltDegrees:0.0}°";
     }
 
@@ -183,7 +186,7 @@ public partial class BeautifierPreviewWindow : Window
         return BeautifyMode.HandwritingToText;
     }
 
-    private static BitmapSource RenderStrokesToPreviewBitmap(
+    public static BitmapSource RenderStrokesToPreviewBitmap(
         IReadOnlyList<StrokeData> strokes,
         WorldRect bounds,
         IReadOnlyList<StrokeData>? ghostOriginal)

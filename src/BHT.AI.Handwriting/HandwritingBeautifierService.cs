@@ -21,6 +21,7 @@ public sealed class BeautifyResult
     public double AnchorLeftX { get; init; }
     public double AnchorTopY { get; init; }
     public double SuggestedFontSize { get; init; } = 26;
+    public string EngineInfo { get; init; } = "Windows Ink";
     public HandwritingQualityMetrics MetricsBefore { get; init; } = new(0, 0, 1, 0, 0, 0);
     public HandwritingQualityMetrics MetricsAfter { get; init; } = new(0, 0, 1, 0, 0, 0);
 }
@@ -32,23 +33,51 @@ public sealed class HandwritingBeautifierService
     public async Task<BeautifyResult> BeautifyAsync(
         IReadOnlyList<StrokeData> inputStrokes,
         BeautifyMode mode,
-        double intensity = 0.75)
+        double intensity = 0.75,
+        Func<IReadOnlyList<StrokeData>, Task<(string? Text, string EngineName)>>? cloudOcr = null)
     {
         var result = BeautifyVectorStrokes(inputStrokes, mode, intensity);
         if (mode == BeautifyMode.HandwritingToText)
         {
             var linesRes = await _recognizer.RecognizeLinesAsync(inputStrokes);
+            string finalText = linesRes.FullText;
+            var finalLines = linesRes.Lines;
+            string engineInfo = linesRes.EngineInfo;
+
+            if (cloudOcr != null && inputStrokes.Count > 0)
+            {
+                try
+                {
+                    var (cloudText, cloudEngine) = await cloudOcr(inputStrokes);
+                    string normalized = VietnameseHandwritingRecognizer.NormalizeVietnameseText(cloudText ?? string.Empty);
+                    if (!string.IsNullOrWhiteSpace(normalized))
+                    {
+                        finalText = normalized;
+                        finalLines = normalized.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                            .Select(l => l.Trim())
+                            .Where(l => l.Length > 0)
+                            .ToList();
+                        engineInfo = $"Cloud AI Vision ({cloudEngine})";
+                    }
+                }
+                catch
+                {
+                    // Fall back seamlessly to local Windows Ink Vietnamese recognizer
+                }
+            }
+
             return new BeautifyResult
             {
                 Mode = result.Mode,
                 Intensity = result.Intensity,
                 OriginalStrokes = result.OriginalStrokes,
                 BeautifiedStrokes = result.BeautifiedStrokes,
-                RecognizedText = linesRes.FullText,
-                RecognizedLines = linesRes.Lines,
+                RecognizedText = finalText,
+                RecognizedLines = finalLines,
                 AnchorLeftX = linesRes.LeftAnchorX,
                 AnchorTopY = linesRes.TopAnchorY,
                 SuggestedFontSize = Math.Clamp(linesRes.MedianLineHeight * 0.72, 20, 40),
+                EngineInfo = engineInfo,
                 MetricsBefore = result.MetricsBefore,
                 MetricsAfter = result.MetricsAfter
             };

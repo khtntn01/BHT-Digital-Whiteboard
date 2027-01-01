@@ -2889,8 +2889,6 @@ public partial class MainWindow : Window
 
     private void InitializeDefaultGraphState()
     {
-        if (_workingGraphFunctions.Count == 0)
-            _workingGraphFunctions.Add(new GraphFunctionSpec { Expression = "y = x^2", ColorHex = "#FF1D4ED8" });
         RefreshGraphListsUi();
     }
 
@@ -2943,23 +2941,6 @@ public partial class MainWindow : Window
                     if (ActivePage.Elements.Any(el => _lastGraphElementIds.Contains(el.Id)))
                         BtnUpdateLastGraph_Click(this, new RoutedEventArgs());
                 });
-        }
-    }
-
-    private void PresetGraph_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button b || b.Tag == null) return;
-        string expr = b.Tag.ToString()!;
-        TxtGraphExpr.Text = expr;
-        if (_workingGraphFunctions.Count <= 1)
-        {
-            _workingGraphFunctions.Clear();
-            _workingGraphFunctions.Add(new GraphFunctionSpec
-            {
-                Expression = expr,
-                ColorHex = GetComboTagColor(CmbGraphCol1, "#FF1D4ED8")
-            });
-            RefreshGraphListsUi();
         }
     }
 
@@ -4260,7 +4241,7 @@ public partial class MainWindow : Window
         if (targets.Count == 0) return;
 
         var mode = GetSelectedBeautifyMode();
-        var result = await _beautifierService.BeautifyAsync(targets, mode, GetBeautifyIntensity());
+        var result = await _beautifierService.BeautifyAsync(targets, mode, GetBeautifyIntensity(), BuildCloudHandwritingOcrDelegate());
         if (!ReferenceEquals(targetPage, ActivePage) || targets.Any(t => !targetPage.Strokes.Contains(t)))
             return;
 
@@ -4338,6 +4319,26 @@ public partial class MainWindow : Window
         OpenBeautifyPreviewForStrokes(targets);
     }
 
+    private Func<IReadOnlyList<StrokeData>, Task<(string? Text, string EngineName)>>? BuildCloudHandwritingOcrDelegate()
+    {
+        var cfg = BuildCloudAiConfig();
+        if (!CloudAiDiagramClient.HasUsableKey(cfg))
+            return null;
+
+        return async strokes =>
+        {
+            WorldRect union = WorldRect.Empty;
+            foreach (var s in strokes) union = WorldRect.Union(union, s.Bounds);
+            if (union.IsEmpty) return (null, string.Empty);
+
+            var bmp = Dispatcher.Invoke(() => BeautifierPreviewWindow.RenderStrokesToPreviewBitmap(strokes, union, null));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            string? text = await CloudAiDiagramClient.RecognizeHandwritingAsync(bmp, cfg, cts.Token);
+            string model = cfg.Provider == "OpenAI" ? cfg.OpenAiModel : cfg.GoogleModel;
+            return (text, model);
+        };
+    }
+
     private void OpenBeautifyPreviewForStrokes(List<StrokeData> targets, BeautifyMode? overrideMode = null)
     {
         var preview = new BeautifierPreviewWindow(
@@ -4345,7 +4346,8 @@ public partial class MainWindow : Window
             overrideMode ?? GetSelectedBeautifyMode(),
             GetBeautifyIntensity(),
             GetSelectedTypedFont(),
-            GetSelectedTypedFontSize())
+            GetSelectedTypedFontSize(),
+            BuildCloudHandwritingOcrDelegate())
         {
             Owner = this
         };

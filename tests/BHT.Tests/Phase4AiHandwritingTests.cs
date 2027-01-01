@@ -191,4 +191,62 @@ public class Phase4AiHandwritingTests
         Assert.NotNull(result.RecognizedText);
         Assert.False(string.IsNullOrWhiteSpace(result.RecognizedText));
     }
+
+    [Fact]
+    public void VietnameseRecognizerMatching_And_InkNormalization_WorkCorrectly()
+    {
+        // Must match Microsoft's official Vietnamese Windows Ink recognizer name!
+        Assert.True(VietnameseHandwritingRecognizer.IsVietnameseRecognizerName("Microsoft bộ nhận dạng chữ viết tay Việt Nam"));
+        Assert.True(VietnameseHandwritingRecognizer.IsVietnameseRecognizerName("Microsoft Vietnamese Handwriting Recognizer"));
+        Assert.True(VietnameseHandwritingRecognizer.IsVietnameseRecognizerName("Tiếng Việt"));
+        Assert.False(VietnameseHandwritingRecognizer.IsVietnameseRecognizerName("Microsoft English (US) Handwriting Recognizer"));
+
+        // Normalization must move negative/tiny zoomed strokes to positive DIP space (~72px body height)
+        var tinyNegative = new List<StrokeData>
+        {
+            new()
+            {
+                Points =
+                {
+                    new InkPoint(-300, -150, 0.5f),
+                    new InkPoint(-300, -150, 0.5f), // duplicate
+                    new InkPoint(-300, -135, 0.5f)  // 15px tall vertical stem
+                }
+            },
+            new()
+            {
+                Points =
+                {
+                    new InkPoint(-290, -150, 0.5f),
+                    new InkPoint(-260, -150, 0.5f)  // sparse 30px mouse jump
+                }
+            }
+        };
+
+        var inkContainer = VietnameseHandwritingRecognizer.BuildNormalizedInkStrokeContainer(tinyNegative);
+        var builtStrokes = inkContainer.GetStrokes();
+        Assert.Equal(2, builtStrokes.Count);
+        Assert.True(builtStrokes[0].BoundingRect.X >= 40);
+        Assert.True(builtStrokes[0].BoundingRect.Y >= 40);
+        Assert.True(builtStrokes[0].BoundingRect.Height >= 55); // Scaled up cleanly from 15px -> ~72px!
+        Assert.True(builtStrokes[1].GetInkPoints().Count >= 4); // Sparse jump densified for curve tracking
+    }
+
+    [Fact]
+    public async Task WindowsInkVietnameseRecognizer_SelectsVietnameseEngine_WhenInstalled()
+    {
+        var strokes = CreateTiltedVietnameseSampleStrokes();
+        var rec = new VietnameseHandwritingRecognizer();
+        var linesRes = await rec.RecognizeLinesAsync(strokes);
+
+        Assert.False(string.IsNullOrWhiteSpace(linesRes.FullText));
+        // On Windows machines with Vietnamese Ink pack installed, must select Vietnamese recognizer (not English or fallback!)
+        var check = new Windows.UI.Input.Inking.InkRecognizerContainer();
+        if (check.GetRecognizers().Any(r => VietnameseHandwritingRecognizer.IsVietnameseRecognizerName(r.Name)))
+        {
+            Assert.False(linesRes.UsedFallback);
+            Assert.True(VietnameseHandwritingRecognizer.IsVietnameseRecognizerName(linesRes.EngineInfo),
+                $"Expected Vietnamese Windows Ink recognizer, got: {linesRes.EngineInfo}");
+        }
+    }
 }

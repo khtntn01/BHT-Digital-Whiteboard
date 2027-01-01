@@ -1084,47 +1084,12 @@
                                         <ComboBoxItem Content="Đen" Tag="#FF111827"/>
                                         <ComboBoxItem Content="Cam" Tag="#FFEA580C"/>
                                     </ComboBox>
-                                    <TextBox x:Name="TxtGraphExpr" Padding="6,3" FontFamily="Consolas" FontSize="13" Text="y = x^2" KeyDown="GraphPropBox_KeyDown"/>
+                                    <TextBox x:Name="TxtGraphExpr" Padding="6,3" FontFamily="Consolas" FontSize="13" Text="" KeyDown="GraphPropBox_KeyDown" ToolTip="Nhập biểu thức hàm số bất kỳ (tùy chọn)"/>
                                 </DockPanel>
 
                                 <Border Background="#FFF8FAFC" BorderBrush="#FFCBD5E1" BorderThickness="1" CornerRadius="6" Padding="5,4" Margin="0,0,0,5">
                                     <StackPanel x:Name="ListGraphFunctionsPanel"/>
                                 </Border>
-
-                                <WrapPanel Margin="0,0,0,5">
-                                    <Button Content="y = 2x + 1" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2x + 1"/>
-                                    <Button Content="y = x^2" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^2"/>
-                                    <Button Content="y = -0.5x^2 + 3" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = -0.5x^2 + 3"/>
-                                    <Button Content="y = 2/x" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2/x"/>
-                                    <Button Content="y = (x+1)/(x-1)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = (x+1)/(x-1)"/>
-                                    <Button Content="y = 2*sin(x)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = 2*sin(x)"/>
-                                    <Button Content="y = x^3 - 3x" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = x^3 - 3x"/>
-                                    <Button Content="y = abs(x)" Style="{StaticResource ActionButtonStyle}" Padding="5,2" Margin="0,0,3,3" FontSize="11" Click="PresetGraph_Click" Tag="y = abs(x)"/>
-                                </WrapPanel>
-
-                                <Grid Margin="0,0,0,4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="6"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="Rộng (px):" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphW|-20"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphW|20"/>
-                                            <TextBox x:Name="TxtGraphW" Padding="4,2" Text="460" TextAlignment="Center" KeyDown="GraphPropBox_KeyDown"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Cao (px):" FontSize="11"/>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphH|-20"/>
-                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphH|20"/>
-                                            <TextBox x:Name="TxtGraphH" Padding="4,2" Text="380" TextAlignment="Center" KeyDown="GraphPropBox_KeyDown"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </Grid>
 
                                 <TextBlock Text="2. GIÁ TRỊ MIN/MAX &amp; KHOẢNG CHIA TỪNG TRỤC" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,3"/>
                                 <Grid Margin="0,0,0,4">
@@ -1168,6 +1133,30 @@
                                     <StackPanel Grid.Column="4">
                                         <TextBlock Text="Bước Oy:" FontSize="10.5"/>
                                         <TextBox x:Name="TxtGraphStepY" Padding="3,2" Text="1" TextAlignment="Center" KeyDown="GraphPropBox_KeyDown"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="6"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Rộng (px):" FontSize="10.5"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphW|-20"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphW|20"/>
+                                            <TextBox x:Name="TxtGraphW" Padding="4,2" Text="460" TextAlignment="Center" KeyDown="GraphPropBox_KeyDown"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Cao (px):" FontSize="10.5"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Left" Content="−" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="0,0,2,0" Click="StepBox_Click" Tag="GraphH|-20"/>
+                                            <Button DockPanel.Dock="Right" Content="+" Style="{StaticResource ActionButtonStyle}" Padding="5,1" Margin="2,0,0,0" Click="StepBox_Click" Tag="GraphH|20"/>
+                                            <TextBox x:Name="TxtGraphH" Padding="4,2" Text="380" TextAlignment="Center" KeyDown="GraphPropBox_KeyDown"/>
+                                        </DockPanel>
                                     </StackPanel>
                                 </Grid>
 
